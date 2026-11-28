@@ -11,20 +11,20 @@
       "subtitle": "Tactile, lossless music streaming",
       "iconURL": "https://raw.githubusercontent.com/VineetChudasama/Sielo-iOS/main/SieloApp/Resources/icon.png",
       "tintColor": "#D4C4A8",
-      "version": "12.0.10",
-      "versionDate": "2026-11-28T13:45:24Z",
-      "versionDescription": "Automated build (ce369cd)",
-      "downloadURL": "https://github.com/VineetChudasama/Sielo-iOS/releases/download/v12.0.0-10/Sielo-iOS.ipa",
+      "version": "12.0.14",
+      "versionDate": "2026-11-28T14:18:23Z",
+      "versionDescription": "Automated build (113eed2)",
+      "downloadURL": "https://github.com/VineetChudasama/Sielo-iOS/releases/download/v12.0.0-14/Sielo-iOS.ipa",
       "localizedDescription": "Tactile lossless music streaming with E2EE Listen Together, Vibe Radar, and synced lyrics.",
-      "size": 10820468,
+      "size": 10908079,
       "minOSVersion": "16.0",
       "versions": [
         {
-          "version": "12.0.10",
-          "date": "2026-11-28T13:45:24Z",
-          "localizedDescription": "Automated build (ce369cd)",
-          "downloadURL": "https://github.com/VineetChudasama/Sielo-iOS/releases/download/v12.0.0-10/Sielo-iOS.ipa",
-          "size": 10820468,
+          "version": "12.0.14",
+          "date": "2026-11-28T14:18:23Z",
+          "localizedDescription": "Automated build (113eed2)",
+          "downloadURL": "https://github.com/VineetChudasama/Sielo-iOS/releases/download/v12.0.0-14/Sielo-iOS.ipa",
+          "size": 10908079,
           "minOSVersion": "16.0"
         }
       ]
