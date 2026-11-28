@@ -57,6 +57,8 @@ public actor AutoplayQueueEngine {
         userId: String?,
         excludedSongIds: Set<String>,
         remainingQueue: [SieloTrack] = [],
+        tasteArtists: [String] = [],
+        tasteTracks: [SieloTrack] = [],
         batchSize: Int = 20
     ) async -> [SieloTrack] {
         let reseed = await session.startOrReseedSession(newSeed: seedSong, remainingQueue: remainingQueue)
@@ -95,16 +97,24 @@ public actor AutoplayQueueEngine {
         let topArtists = (try? await database.listeningHistory.getTopArtistsSnapshot(
             sinceMs: Self.daysAgoMs(90), limit: 15
         ))?.map(\.artistName) ?? []
+        let combinedArtists = Array(Set([seedSong.artist] + topArtists + tasteArtists))
 
-        // Pool A with exponential recency decay: playCount * exp(-daysAgo / 30.0)
-        let poolAStats = (try? await database.listeningHistory.getSongsByArtists([seedSong.artist] + topArtists)) ?? []
-        let poolA = poolAStats
+        // Pool A with exponential recency decay: playCount * exp(-daysAgo / 30.0) + user taste/favorites
+        let poolAStats = (try? await database.listeningHistory.getSongsByArtists(combinedArtists)) ?? []
+        let historyPoolA = poolAStats
             .sorted { a, b in
                 let daysA = max(0, (nowMs - Double(a.lastPlayedMs)) / 86_400_000.0)
                 let daysB = max(0, (nowMs - Double(b.lastPlayedMs)) / 86_400_000.0)
                 return (Double(a.playCount) * exp(-daysA / 30.0)) > (Double(b.playCount) * exp(-daysB / 30.0))
             }
             .map { SieloTrack(id: $0.songId, title: $0.songTitle, artist: $0.artistName, album: $0.albumName, thumbnailUrl: $0.thumbnailUrl) }
+        var poolA = historyPoolA + tasteTracks.shuffled()
+        if poolA.count < 8 {
+            for artist in combinedArtists.prefix(3) {
+                let res = await InnerTubeClient.shared.search(query: artist)
+                poolA.append(contentsOf: res.tracks.prefix(4))
+            }
+        }
 
         // Pool B: Backend + SimilarArtistsRepository + Curated clusters
         var poolB = backendPool + reseed.reentryCandidates

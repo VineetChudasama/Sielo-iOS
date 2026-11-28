@@ -249,7 +249,7 @@ public struct HomeScreen: View {
 
     private func trackCard(_ track: SieloTrack, queue: [SieloTrack]) -> some View {
         Button {
-            container.playerManager.playTrack(track, queue: queue)
+            container.playerManager.playTrack(track)
         } label: {
             VStack(alignment: .leading, spacing: 6) {
                 AsyncImage(url: track.thumbnailUrl.flatMap(URL.init)) { phase in
@@ -278,7 +278,7 @@ public struct HomeScreen: View {
 
     private func trackRow(_ track: SieloTrack, queue: [SieloTrack]) -> some View {
         Button {
-            container.playerManager.playTrack(track, queue: queue)
+            container.playerManager.playTrack(track)
         } label: {
             HStack(spacing: 12) {
                 AsyncImage(url: track.thumbnailUrl.flatMap(URL.init)) { phase in

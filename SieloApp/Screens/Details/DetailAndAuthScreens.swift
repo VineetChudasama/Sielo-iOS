@@ -288,7 +288,7 @@ public struct GenreOrCategoryDetailScreen: View {
     public var body: some View {
         List(tracks) { track in
             Button {
-                container.playerManager.playTrack(track, queue: tracks)
+                container.playerManager.playTrack(track)
             } label: {
                 HStack(spacing: 12) {
                     TrackArtworkView(title: track.title, artist: track.artist, urlString: track.thumbnailUrl, size: 48, cornerRadius: 10)

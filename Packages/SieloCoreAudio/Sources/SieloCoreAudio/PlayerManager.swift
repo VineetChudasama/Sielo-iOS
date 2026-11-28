@@ -557,10 +557,11 @@ public final class PlayerManager: ObservableObject {
         let remaining = playbackState.queue.count - (playbackState.queueIndex + 1)
         guard remaining <= 3 else { return }
 
+        let gen = playbackGeneration
         let excluded = Set(playbackState.queue.map(\.id)).union(penalizedSongIds)
         Task { [weak self] in
             let batch = await replenisher(cur, excluded)
-            guard let self, !batch.isEmpty else { return }
+            guard let self, gen == self.playbackGeneration, !batch.isEmpty else { return }
             let existingIds = Set(self.playbackState.queue.map(\.id))
             let fresh = batch.filter { !existingIds.contains($0.id) }
             self.playbackState.queue.append(contentsOf: fresh)

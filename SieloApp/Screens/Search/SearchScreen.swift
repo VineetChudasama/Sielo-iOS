@@ -100,7 +100,7 @@ public struct SearchScreen: View {
                                 HStack(spacing: 12) {
                                     ForEach(recentPlayedFromSearch) { item in
                                         Button {
-                                            container.playerManager.playTrack(item, queue: recentPlayedFromSearch)
+                                            container.playerManager.playTrack(item)
                                         } label: {
                                             VStack(alignment: .leading, spacing: 6) {
                                                 TrackArtworkView(title: item.title, artist: item.artist, urlString: item.thumbnailUrl, size: 112, cornerRadius: 14)
@@ -205,7 +205,7 @@ public struct SearchScreen: View {
                             Section("Songs") {
                                 ForEach(tracks) { track in
                                     Button {
-                                        container.playerManager.playTrack(track, queue: tracks)
+                                        container.playerManager.playTrack(track)
                                         Task {
                                             try? await container.database.searchPlayHistory.insertSearchPlay(
                                                 SearchPlayHistoryEntity(

@@ -64,8 +64,17 @@ public final class SieloContainer: ObservableObject {
             guard let userMgr else { return [] }
             return userMgr.getTopTasteArtists() + (userMgr.currentUser?.favoriteArtists ?? [])
         }
-        player.autoplayReplenisher = { [weak autoplay, weak userMgr, weak player] seed, excluded in
+        player.autoplayReplenisher = { [weak autoplay, weak userMgr, weak player, weak playlists, weak db] seed, excluded in
             let userId = userMgr?.currentUser?.id
+            let tasteArtists = await MainActor.run {
+                (userMgr?.getTopTasteArtists() ?? []) + (userMgr?.currentUser?.favoriteArtists ?? [])
+            }
+            let playlistTracks = await MainActor.run {
+                playlists?.customPlaylistsOnly().flatMap(\.tracks) ?? []
+            }
+            let favTracks = ((try? await db?.favorites.getAllFavoritesList()) ?? []).map {
+                SieloTrack(id: $0.id, title: $0.title, artist: $0.artist, thumbnailUrl: $0.thumbnailUrl)
+            }
             let remaining = await MainActor.run { () -> [SieloTrack] in
                 guard let player else { return [] }
                 let idx = player.playbackState.queueIndex + 1
@@ -76,7 +85,9 @@ public final class SieloContainer: ObservableObject {
                 seedSong: seed,
                 userId: userId,
                 excludedSongIds: excluded,
-                remainingQueue: remaining
+                remainingQueue: remaining,
+                tasteArtists: tasteArtists,
+                tasteTracks: favTracks + playlistTracks
             ) ?? []
         }
         player.onListeningEvent = { [weak dispatcher, weak userMgr] type, track, posMs, durMs in
