@@ -121,14 +121,13 @@ public actor AutoplayQueueEngine {
         }
 
         // Pool B: Backend + SimilarArtistsRepository + Curated clusters (strictly same language)
-        var poolB = backendPool + reseed.reentryCandidates
-        let languageMatchedB = poolB.filter {
+        var poolB = (backendPool + reseed.reentryCandidates).filter {
             SongClassifier.isLanguageCompatible(seed: seedLang, candidate: SongClassifier.detectLanguage($0))
         }
-        poolB = languageMatchedB
         if poolB.count < 8 {
-            let simArtists = await similarArtistsRepo.getSimilarArtists(for: seedSong.artist, limit: 6)
-            let filteredSim = simArtists.map(\.name).filter {
+            let isIndic = (seedLang == "hi" || seedLang == "pa" || seedLang == "south")
+            let simArtists = isIndic ? await similarArtistsRepo.getSimilarArtists(for: seedSong.artist, limit: 6).map(\.name) : []
+            let filteredSim = simArtists.filter {
                 SongClassifier.isLanguageCompatible(seed: seedLang, candidate: SongClassifier.detectLanguage(forArtist: $0))
             }
             let artistNames = filteredSim.isEmpty
@@ -136,7 +135,9 @@ public actor AutoplayQueueEngine {
                 : filteredSim
             for artist in artistNames.prefix(4) {
                 let res = await InnerTubeClient.shared.search(query: artist)
-                poolB.append(contentsOf: res.tracks.prefix(3))
+                poolB.append(contentsOf: res.tracks.filter {
+                    SongClassifier.isLanguageCompatible(seed: seedLang, candidate: SongClassifier.detectLanguage($0))
+                }.prefix(3))
             }
         }
 
