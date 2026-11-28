@@ -479,7 +479,8 @@ public struct UserPlaylistsScreen: View {
                                 _ = container.playlistsRepository.createPlaylist(
                                     title: res.playlistTitle,
                                     tracks: res.importedTracks,
-                                    syncUrl: importInput.hasPrefix("http") ? importInput : nil
+                                    syncUrl: importInput.hasPrefix("http") ? importInput : nil,
+                                    syncSource: importInput.lowercased().contains("youtu") ? "YouTube" : (importInput.lowercased().contains("spotify") ? "Spotify" : nil)
                                 )
                                 importStatus = "Imported \(res.importedTracks.count)/\(res.totalCandidates) tracks!"
                             } catch {
@@ -512,6 +513,8 @@ public struct PlaylistDetailScreen: View {
     let playlistId: String
     let title: String
 
+    @State private var selectedActionTrack: SieloTrack?
+
     public init(playlistId: String, title: String) {
         self.playlistId = playlistId
         self.title = title
@@ -520,8 +523,48 @@ public struct PlaylistDetailScreen: View {
     public var body: some View {
         let playlist = container.playlistsRepository.playlists.first(where: { $0.id == playlistId })
         let tracks = playlist?.tracks ?? []
+        let syncStatus = container.playlistSyncManager.syncStatuses[playlistId] ?? .idle
 
         List {
+            if let syncUrl = playlist?.syncUrl, !syncUrl.isEmpty {
+                Section {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Synced with \(playlist?.syncSource ?? "Remote")")
+                                .font(SieloTypography.labelMedium)
+                                .foregroundColor(SieloColors.sand)
+                            if case .added(let count) = syncStatus {
+                                Text("Added \(count) new tracks")
+                                    .font(SieloTypography.labelSmall)
+                                    .foregroundColor(SieloColors.sageGreen)
+                            } else if case .upToDate = syncStatus {
+                                Text("Already up to date")
+                                    .font(SieloTypography.labelSmall)
+                                    .foregroundColor(SieloColors.textSecondary)
+                            } else if case .failed(let msg) = syncStatus {
+                                Text(msg)
+                                    .font(SieloTypography.labelSmall)
+                                    .foregroundColor(.red)
+                            }
+                        }
+                        Spacer()
+                        Button {
+                            Task { await container.playlistSyncManager.syncPlaylistNow(playlistId) }
+                        } label: {
+                            if syncStatus == .syncing {
+                                ProgressView().tint(SieloColors.sand)
+                            } else {
+                                Label("Sync Now", systemImage: "arrow.triangle.2.circlepath")
+                                    .font(SieloTypography.labelMedium)
+                                    .foregroundColor(SieloColors.sand)
+                            }
+                        }
+                        .disabled(syncStatus == .syncing)
+                    }
+                    .listRowBackground(SieloColors.oxfordBlue)
+                }
+            }
+
             if !tracks.isEmpty {
                 Section {
                     Button {
@@ -543,9 +586,17 @@ public struct PlaylistDetailScreen: View {
                 Button {
                     container.playerManager.playAlbum(tracks: tracks, startIndex: tracks.firstIndex(where: { $0.id == track.id }) ?? 0)
                 } label: {
-                    VStack(alignment: .leading) {
-                        Text(track.title).foregroundColor(SieloColors.cream)
-                        Text(track.artist).font(.caption).foregroundColor(SieloColors.textSecondary)
+                    HStack(spacing: 12) {
+                        TrackArtworkView(title: track.title, artist: track.artist, urlString: track.thumbnailUrl, size: 46, cornerRadius: 8)
+                        VStack(alignment: .leading) {
+                            Text(track.title).font(SieloTypography.titleSmall).foregroundColor(SieloColors.cream).lineLimit(1)
+                            Text(track.artist).font(SieloTypography.bodySmall).foregroundColor(SieloColors.textSecondary).lineLimit(1)
+                        }
+                        Spacer()
+                        Button { selectedActionTrack = track } label: {
+                            Image(systemName: "ellipsis").foregroundColor(SieloColors.textSecondary).padding(6)
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
                 .listRowBackground(SieloColors.oxfordBlue)
@@ -557,5 +608,8 @@ public struct PlaylistDetailScreen: View {
         .scrollContentBackground(.hidden)
         .background(SieloColors.obsidianBlack.ignoresSafeArea())
         .navigationTitle(title)
+        .sheet(item: $selectedActionTrack) { track in
+            SongActionsSheet(track: track) { _ in }
+        }
     }
 }

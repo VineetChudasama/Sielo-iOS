@@ -160,6 +160,7 @@ public final class PlayerManager: ObservableObject {
         observeFavoriteState(for: track.id)
         persistState()
         updateNowPlaying()
+        maybeReplenishAutoplay()
 
         Task { [weak self] in
             await self?.loadAndStart(track: track, seekToMs: seekToMs, autoPlay: autoPlay, generation: gen)

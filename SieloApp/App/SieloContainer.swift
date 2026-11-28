@@ -14,6 +14,7 @@ public final class SieloContainer: ObservableObject {
     public let playerManager: PlayerManager
     public let settingsRepository: SettingsRepository
     public let playlistsRepository: UserPlaylistsRepository
+    public let playlistSyncManager: PlaylistSyncManager
     public let cloudSyncManager: CloudSyncManager
     public let userManager: UserManager
     public let listenTogetherManager: ListenTogetherManager
@@ -28,6 +29,7 @@ public final class SieloContainer: ObservableObject {
         let player = PlayerManager(database: db)
         let settings = SettingsRepository()
         let playlists = UserPlaylistsRepository()
+        let playlistSync = PlaylistSyncManager(playlistsRepository: playlists, settingsRepository: settings)
         let sync = CloudSyncManager(
             database: db,
             playlistsRepository: playlists,
@@ -47,6 +49,7 @@ public final class SieloContainer: ObservableObject {
         self.playerManager = player
         self.settingsRepository = settings
         self.playlistsRepository = playlists
+        self.playlistSyncManager = playlistSync
         self.cloudSyncManager = sync
         self.userManager = userMgr
         self.listenTogetherManager = listenMgr
@@ -61,9 +64,20 @@ public final class SieloContainer: ObservableObject {
             guard let userMgr else { return [] }
             return userMgr.getTopTasteArtists() + (userMgr.currentUser?.favoriteArtists ?? [])
         }
-        player.autoplayReplenisher = { [weak autoplay, weak userMgr] seed, excluded in
+        player.autoplayReplenisher = { [weak autoplay, weak userMgr, weak player] seed, excluded in
             let userId = userMgr?.currentUser?.id
-            return await autoplay?.generateBatch(seedSong: seed, userId: userId, excludedSongIds: excluded) ?? []
+            let remaining = await MainActor.run { () -> [SieloTrack] in
+                guard let player else { return [] }
+                let idx = player.playbackState.queueIndex + 1
+                guard idx >= 0, idx < player.playbackState.queue.count else { return [] }
+                return Array(player.playbackState.queue[idx...])
+            }
+            return await autoplay?.generateBatch(
+                seedSong: seed,
+                userId: userId,
+                excludedSongIds: excluded,
+                remainingQueue: remaining
+            ) ?? []
         }
         player.onListeningEvent = { [weak dispatcher, weak userMgr] type, track, posMs, durMs in
             let uid = userMgr?.currentUser?.id ?? "guest"

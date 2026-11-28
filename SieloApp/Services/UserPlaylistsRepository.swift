@@ -105,6 +105,24 @@ public final class UserPlaylistsRepository: ObservableObject {
         rebuildCombinedPlaylists()
     }
 
+    public func appendSyncedTracks(_ newTracks: [SieloTrack], toPlaylistId id: String) {
+        guard let idx = rawPlaylists.firstIndex(where: { $0.id == id }) else { return }
+        rawPlaylists[idx].tracks.append(contentsOf: newTracks)
+        rawPlaylists[idx].lastSyncedAt = Int64(Date().timeIntervalSince1970 * 1000)
+        if rawPlaylists[idx].coverUrl == nil {
+            rawPlaylists[idx].coverUrl = newTracks.first?.thumbnailUrl
+        }
+        savePlaylists()
+        rebuildCombinedPlaylists()
+    }
+
+    public func markPlaylistSynced(_ id: String) {
+        guard let idx = rawPlaylists.firstIndex(where: { $0.id == id }) else { return }
+        rawPlaylists[idx].lastSyncedAt = Int64(Date().timeIntervalSince1970 * 1000)
+        savePlaylists()
+        rebuildCombinedPlaylists()
+    }
+
     public func resetToDefault() {
         rawPlaylists = Self.starterPlaylists()
         savePlaylists()

@@ -3,27 +3,66 @@ import SieloCoreModels
 import SieloCoreDatabase
 import SieloCoreNetwork
 
+/// Mirrors core-recommendations/autoplay/AutoplaySession.kt
+public actor AutoplaySession {
+    public private(set) var currentSeed: SieloTrack?
+    public private(set) var sessionPlayedIds: Set<String> = []
+    public private(set) var generatedQueue: [SieloTrack] = []
+
+    public init() {}
+
+    public func startOrReseedSession(newSeed: SieloTrack, remainingQueue: [SieloTrack]) -> (excludedIds: Set<String>, reentryCandidates: [SieloTrack]) {
+        if let old = currentSeed {
+            sessionPlayedIds.insert(old.id)
+        }
+        sessionPlayedIds.insert(newSeed.id)
+        let seedVibe = SongClassifier.detectVibe(newSeed)
+        let seedLang = SongClassifier.detectLanguage(newSeed)
+
+        let reentry = remainingQueue.filter { cand in
+            !sessionPlayedIds.contains(cand.id) &&
+            SongClassifier.detectLanguage(cand) == seedLang &&
+            SongClassifier.isVibeCompatible(seed: seedVibe, candidate: SongClassifier.detectVibe(cand))
+        }
+        currentSeed = newSeed
+        return (sessionPlayedIds, reentry)
+    }
+
+    public func recordGeneratedBatch(_ batch: [SieloTrack]) {
+        generatedQueue = batch
+    }
+
+    public func markPlayed(_ songId: String) {
+        sessionPlayedIds.insert(songId)
+    }
+}
+
 /// Mirrors core-recommendations/autoplay/AutoplayQueueEngine.kt, CandidatePoolBuilder.kt,
 /// RecommendationRepository.kt, and ListeningEventDispatcher.kt.
 public actor AutoplayQueueEngine {
     private let database: SieloDatabase
     private let apiClient: RecommendationApiClient
+    private let similarArtistsRepo: SimilarArtistsRepository
+    private let session = AutoplaySession()
     private let artistSeparationDistance = 3
 
     public init(database: SieloDatabase, apiClient: RecommendationApiClient = RecommendationApiClient()) {
         self.database = database
         self.apiClient = apiClient
+        self.similarArtistsRepo = SimilarArtistsRepository(database: database)
     }
 
     public func generateBatch(
         seedSong: SieloTrack,
         userId: String?,
         excludedSongIds: Set<String>,
+        remainingQueue: [SieloTrack] = [],
         batchSize: Int = 20
     ) async -> [SieloTrack] {
+        let reseed = await session.startOrReseedSession(newSeed: seedSong, remainingQueue: remainingQueue)
         let today = Self.todayISO()
         let ineligibleToday = Set((try? await database.recommendationHistory.getIneligibleSongIds(todayDate: today)) ?? [])
-        let blockedIds = excludedSongIds.union(ineligibleToday).union([seedSong.id])
+        let blockedIds = excludedSongIds.union(reseed.excludedIds).union(ineligibleToday).union([seedSong.id])
 
         // 1. Try Hybrid Backend (/v1/recommendations)
         let request = RecommendationRequestDto(
@@ -51,25 +90,36 @@ public actor AutoplayQueueEngine {
         // 2. Build local 3-Tier Pools (A: 60% Familiar, B: 25% Discovery, C: 15% Moderate)
         let seedLang = SongClassifier.detectLanguage(seedSong)
         let seedVibe = SongClassifier.detectVibe(seedSong)
+        let nowMs = Double(Date().timeIntervalSince1970 * 1000)
 
         let topArtists = (try? await database.listeningHistory.getTopArtistsSnapshot(
             sinceMs: Self.daysAgoMs(90), limit: 15
         ))?.map(\.artistName) ?? []
 
+        // Pool A with exponential recency decay: playCount * exp(-daysAgo / 30.0)
         let poolAStats = (try? await database.listeningHistory.getSongsByArtists([seedSong.artist] + topArtists)) ?? []
-        var poolA = poolAStats.map {
-            SieloTrack(id: $0.songId, title: $0.songTitle, artist: $0.artistName, album: $0.albumName, thumbnailUrl: $0.thumbnailUrl)
-        }
+        let poolA = poolAStats
+            .sorted { a, b in
+                let daysA = max(0, (nowMs - Double(a.lastPlayedMs)) / 86_400_000.0)
+                let daysB = max(0, (nowMs - Double(b.lastPlayedMs)) / 86_400_000.0)
+                return (Double(a.playCount) * exp(-daysA / 30.0)) > (Double(b.playCount) * exp(-daysB / 30.0))
+            }
+            .map { SieloTrack(id: $0.songId, title: $0.songTitle, artist: $0.artistName, album: $0.albumName, thumbnailUrl: $0.thumbnailUrl) }
 
-        var poolB = backendPool
+        // Pool B: Backend + SimilarArtistsRepository + Curated clusters
+        var poolB = backendPool + reseed.reentryCandidates
         if poolB.count < 8 {
-            let similarArtists = SongClassifier.similarArtistsCluster(for: seedSong.artist, language: seedLang)
-            for artist in similarArtists.prefix(4) {
+            let simArtists = await similarArtistsRepo.getSimilarArtists(for: seedSong.artist, limit: 6)
+            let artistNames = simArtists.isEmpty
+                ? SongClassifier.similarArtistsCluster(for: seedSong.artist, language: seedLang)
+                : simArtists.map(\.name)
+            for artist in artistNames.prefix(4) {
                 let res = await InnerTubeClient.shared.search(query: artist)
                 poolB.append(contentsOf: res.tracks.prefix(3))
             }
         }
 
+        // Pool C: Moderate rotation (2..5 plays in last 60 days)
         let poolCStats = (try? await database.listeningHistory.getSongsByPlayCountRange(
             sinceMs: Self.daysAgoMs(60), minPlays: 2, maxPlays: 5
         )) ?? []
@@ -80,6 +130,7 @@ public actor AutoplayQueueEngine {
         func cleanFilter(_ tracks: [SieloTrack]) -> [SieloTrack] {
             tracks.filter { track in
                 !blockedIds.contains(track.id) &&
+                !isTitleTooSimilar(track.title, seedTitle: seedSong.title) &&
                 !TrackMatchValidator.isCleanOrCensored(track.title) &&
                 !TrackMatchValidator.isCoverOrKaraokeTrack(track.title, artist: track.artist) &&
                 SongClassifier.isVibeCompatible(seed: seedVibe, candidate: SongClassifier.detectVibe(track))
@@ -116,9 +167,16 @@ public actor AutoplayQueueEngine {
         // 4. Interleave with artist separation distance = 3
         let spaced = interleaveWithArtistSpacing(combined, distance: artistSeparationDistance)
 
-        // 5. Mark in same-day duplicate shield
+        // 5. Mark in same-day duplicate shield & record in session
+        await session.recordGeneratedBatch(spaced)
         try? await database.recommendationHistory.markRecommended(songIds: spaced.map(\.id), date: today)
         return spaced
+    }
+
+    private func isTitleTooSimilar(_ title: String, seedTitle: String) -> Bool {
+        let a = TrackMatchValidator.normalize(title)
+        let b = TrackMatchValidator.normalize(seedTitle)
+        return !a.isEmpty && (a == b || a.contains(b) || b.contains(a))
     }
 
     private func interleaveWithArtistSpacing(_ tracks: [SieloTrack], distance: Int) -> [SieloTrack] {
