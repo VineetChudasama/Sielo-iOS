@@ -14,6 +14,7 @@ public struct SearchScreen: View {
     @State private var tracks: [SieloTrack] = []
     @State private var artists: [SieloArtist] = []
     @State private var recentQueries: [String] = []
+    @State private var recentPlayedFromSearch: [SieloTrack] = []
     @State private var selectedActionTrack: SieloTrack?
     @State private var isSearching = false
 
@@ -86,6 +87,36 @@ public struct SearchScreen: View {
                                         .padding(.vertical, 6)
                                         .background(SieloColors.oxfordBlue)
                                         .clipShape(Capsule())
+                                }
+                            }
+                        }
+
+                        if !recentPlayedFromSearch.isEmpty {
+                            Text("Recently Played & Searched")
+                                .font(SieloTypography.headlineSmall)
+                                .foregroundColor(SieloColors.cream)
+
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 12) {
+                                    ForEach(recentPlayedFromSearch) { item in
+                                        Button {
+                                            container.playerManager.playTrack(item, queue: recentPlayedFromSearch)
+                                        } label: {
+                                            VStack(alignment: .leading, spacing: 6) {
+                                                TrackArtworkView(title: item.title, artist: item.artist, urlString: item.thumbnailUrl, size: 112, cornerRadius: 14)
+                                                Text(item.title)
+                                                    .font(SieloTypography.titleSmall)
+                                                    .foregroundColor(SieloColors.cream)
+                                                    .lineLimit(1)
+                                                Text(item.artist)
+                                                    .font(SieloTypography.bodySmall)
+                                                    .foregroundColor(SieloColors.textSecondary)
+                                                    .lineLimit(1)
+                                            }
+                                            .frame(width: 112)
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
                                 }
                             }
                         }
@@ -175,6 +206,17 @@ public struct SearchScreen: View {
                                 ForEach(tracks) { track in
                                     Button {
                                         container.playerManager.playTrack(track, queue: tracks)
+                                        Task {
+                                            try? await container.database.searchPlayHistory.insertSearchPlay(
+                                                SearchPlayHistoryEntity(
+                                                    songId: track.id,
+                                                    songTitle: track.title,
+                                                    artistName: track.artist,
+                                                    albumName: track.album,
+                                                    thumbnailUrl: track.thumbnailUrl
+                                                )
+                                            )
+                                        }
                                     } label: {
                                         HStack(spacing: 12) {
                                             TrackArtworkView(title: track.title, artist: track.artist, urlString: track.thumbnailUrl, size: 50, cornerRadius: 10)
@@ -235,6 +277,12 @@ public struct SearchScreen: View {
         .task {
             if let list = try? await container.database.searchHistory.getAllSearchQueries() {
                 recentQueries = list.map(\.query)
+            }
+            for try await plays in container.database.searchPlayHistory.observeRecentSearchPlays(limit: 10) {
+                recentPlayedFromSearch = plays.map {
+                    SieloTrack(id: $0.songId, title: $0.songTitle, artist: $0.artistName, album: $0.albumName, thumbnailUrl: $0.thumbnailUrl)
+                }
+                break
             }
         }
     }

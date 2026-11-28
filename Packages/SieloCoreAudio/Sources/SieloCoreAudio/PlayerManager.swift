@@ -46,6 +46,8 @@ public final class PlayerManager: ObservableObject {
     private var lastPersistedProgressMs: Int64 = 0
     private var penalizedSongIds: Set<String> = []
     private var favoredSongIds: Set<String> = []
+    private var favoredArtists: [String: Int] = [:]
+    private var hasBoostedCurrentTrack = false
 
     public init(database: SieloDatabase) {
         self.database = database
@@ -147,6 +149,7 @@ public final class PlayerManager: ObservableObject {
         retryAttemptedForCurrentTrack = false
         currentTrackEventId = nil
         hasRegisteredPlayForCurrentTrack = false
+        hasBoostedCurrentTrack = false
         lastPersistedProgressMs = 0
 
         playbackState.currentTrack = track
@@ -431,6 +434,7 @@ public final class PlayerManager: ObservableObject {
     private func handleTrackEnded() {
         if let cur = playbackState.currentTrack {
             favoredSongIds.insert(cur.id)
+            favoredArtists[cur.artist.lowercased(), default: 0] += 2
             onListeningEvent?("play_completed", cur, playbackState.durationMs, playbackState.durationMs)
         }
         if playbackState.isLooping {
@@ -446,7 +450,22 @@ public final class PlayerManager: ObservableObject {
         if playbackState.currentPositionMs > 0 && playbackState.currentPositionMs < 25_000 {
             penalizedSongIds.insert(cur.id)
             onListeningEvent?("skipped", cur, playbackState.currentPositionMs, playbackState.durationMs)
+            pruneUpcomingQueue(skippedArtist: cur.artist)
         }
+    }
+
+    /// Removes upcoming dynamic (non-protected) tracks by an artist skipped in < 25s.
+    private func pruneUpcomingQueue(skippedArtist: String) {
+        guard queueScope == .open else { return }
+        let protectedEnd = playbackState.queueIndex + 1 + playbackState.playNextCount
+        guard protectedEnd < playbackState.queue.count else { return }
+        let head = Array(playbackState.queue[..<protectedEnd])
+        let tail = playbackState.queue[protectedEnd...].filter {
+            $0.artist.caseInsensitiveCompare(skippedArtist) != .orderedSame &&
+            !penalizedSongIds.contains($0.id)
+        }
+        playbackState.queue = head + tail
+        persistState()
     }
 
     private func startProgressTicker() {
@@ -483,6 +502,15 @@ public final class PlayerManager: ObservableObject {
            let track = playbackState.currentTrack {
             hasRegisteredPlayForCurrentTrack = true
             await registerListeningEvent(for: track)
+        }
+
+        if playbackState.isPlaying,
+           !hasBoostedCurrentTrack,
+           playbackState.currentPositionMs >= 35_000,
+           let track = playbackState.currentTrack {
+            hasBoostedCurrentTrack = true
+            favoredSongIds.insert(track.id)
+            favoredArtists[track.artist.lowercased(), default: 0] += 1
         }
 
         // Flush durationPlayedMs every 2 seconds
