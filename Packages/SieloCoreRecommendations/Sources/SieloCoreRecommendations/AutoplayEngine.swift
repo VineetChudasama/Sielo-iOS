@@ -97,9 +97,11 @@ public actor AutoplayQueueEngine {
         let topArtists = (try? await database.listeningHistory.getTopArtistsSnapshot(
             sinceMs: Self.daysAgoMs(90), limit: 15
         ))?.map(\.artistName) ?? []
-        let combinedArtists = Array(Set([seedSong.artist] + topArtists + tasteArtists))
+        let combinedArtists = Array(Set([seedSong.artist] + topArtists + tasteArtists)).filter {
+            SongClassifier.isLanguageCompatible(seed: seedLang, candidate: SongClassifier.detectLanguage(forArtist: $0))
+        }
 
-        // Pool A with exponential recency decay: playCount * exp(-daysAgo / 30.0) + user taste/favorites
+        // Pool A with exponential recency decay: playCount * exp(-daysAgo / 30.0) + language-matched taste/favorites
         let poolAStats = (try? await database.listeningHistory.getSongsByArtists(combinedArtists)) ?? []
         let historyPoolA = poolAStats
             .sorted { a, b in
@@ -108,7 +110,9 @@ public actor AutoplayQueueEngine {
                 return (Double(a.playCount) * exp(-daysA / 30.0)) > (Double(b.playCount) * exp(-daysB / 30.0))
             }
             .map { SieloTrack(id: $0.songId, title: $0.songTitle, artist: $0.artistName, album: $0.albumName, thumbnailUrl: $0.thumbnailUrl) }
-        var poolA = historyPoolA + tasteTracks.shuffled()
+        var poolA = historyPoolA + tasteTracks.filter {
+            SongClassifier.isLanguageCompatible(seed: seedLang, candidate: SongClassifier.detectLanguage($0))
+        }.shuffled()
         if poolA.count < 8 {
             for artist in combinedArtists.prefix(3) {
                 let res = await InnerTubeClient.shared.search(query: artist)
@@ -116,13 +120,20 @@ public actor AutoplayQueueEngine {
             }
         }
 
-        // Pool B: Backend + SimilarArtistsRepository + Curated clusters
+        // Pool B: Backend + SimilarArtistsRepository + Curated clusters (strictly same language)
         var poolB = backendPool + reseed.reentryCandidates
+        let languageMatchedB = poolB.filter {
+            SongClassifier.isLanguageCompatible(seed: seedLang, candidate: SongClassifier.detectLanguage($0))
+        }
+        poolB = languageMatchedB
         if poolB.count < 8 {
             let simArtists = await similarArtistsRepo.getSimilarArtists(for: seedSong.artist, limit: 6)
-            let artistNames = simArtists.isEmpty
+            let filteredSim = simArtists.map(\.name).filter {
+                SongClassifier.isLanguageCompatible(seed: seedLang, candidate: SongClassifier.detectLanguage(forArtist: $0))
+            }
+            let artistNames = filteredSim.isEmpty
                 ? SongClassifier.similarArtistsCluster(for: seedSong.artist, language: seedLang)
-                : simArtists.map(\.name)
+                : filteredSim
             for artist in artistNames.prefix(4) {
                 let res = await InnerTubeClient.shared.search(query: artist)
                 poolB.append(contentsOf: res.tracks.prefix(3))
@@ -143,6 +154,7 @@ public actor AutoplayQueueEngine {
                 !isTitleTooSimilar(track.title, seedTitle: seedSong.title) &&
                 !TrackMatchValidator.isCleanOrCensored(track.title) &&
                 !TrackMatchValidator.isCoverOrKaraokeTrack(track.title, artist: track.artist) &&
+                SongClassifier.isLanguageCompatible(seed: seedLang, candidate: SongClassifier.detectLanguage(track)) &&
                 SongClassifier.isVibeCompatible(seed: seedVibe, candidate: SongClassifier.detectVibe(track))
             }
         }
