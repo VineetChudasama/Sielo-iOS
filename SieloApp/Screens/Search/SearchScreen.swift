@@ -278,12 +278,14 @@ public struct SearchScreen: View {
             if let list = try? await container.database.searchHistory.getAllSearchQueries() {
                 recentQueries = list.map(\.query)
             }
-            for try await plays in container.database.searchPlayHistory.observeRecentSearchPlays(limit: 10) {
-                recentPlayedFromSearch = plays.map {
-                    SieloTrack(id: $0.songId, title: $0.songTitle, artist: $0.artistName, album: $0.albumName, thumbnailUrl: $0.thumbnailUrl)
+            do {
+                for try await plays in container.database.searchPlayHistory.observeRecentSearchPlays(limit: 10) {
+                    recentPlayedFromSearch = plays.map {
+                        SieloTrack(id: $0.songId, title: $0.songTitle, artist: $0.artistName, album: $0.albumName, thumbnailUrl: $0.thumbnailUrl)
+                    }
+                    break
                 }
-                break
-            }
+            } catch {}
         }
     }
 
