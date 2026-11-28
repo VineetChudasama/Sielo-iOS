@@ -48,6 +48,18 @@ public final class UserManager: ObservableObject {
         }
 
         cloudSyncManager.currentUserProvider = { [weak self] in self?.currentUser }
+        cloudSyncManager.onProfileRestored = { [weak self] restored in
+            self?.saveUser(restored)
+            if restored.hasCompletedOnboarding {
+                self?.isOnboardingOpen = false
+            }
+        }
+
+        if let existingUser = self.currentUser, existingUser.provider != .guest {
+            Task {
+                await cloudSyncManager.restoreUserData(profile: existingUser)
+            }
+        }
     }
 
     // MARK: - Auth Flows

@@ -104,20 +104,67 @@ public final class CloudSyncManager: ObservableObject {
         }
         try? await col.document("library").setData(["favorites": favMaps], merge: true)
 
-        // 3. data/playlists
-        if let playlistData = try? JSONEncoder().encode(playlistsRepository.customPlaylistsOnly()),
-           let playlistJSON = String(data: playlistData, encoding: .utf8) {
-            try? await col.document("playlists").setData(["playlistsJson": playlistJSON], merge: true)
+        // 3. data/playlists (Android-compatible "playlists" array)
+        let playlistMaps: [[String: Any]] = playlistsRepository.customPlaylistsOnly().map { p in
+            [
+                "id": p.id,
+                "title": p.title,
+                "description": p.description,
+                "coverUrl": p.coverUrl as Any,
+                "createdAt": p.createdAt,
+                "syncUrl": p.syncUrl as Any,
+                "syncSource": p.syncSource as Any,
+                "lastSyncedAt": p.lastSyncedAt as Any,
+                "autoSyncEnabled": p.autoSyncEnabled,
+                "tracks": p.tracks.map { t in
+                    [
+                        "id": t.id,
+                        "title": t.title,
+                        "artist": t.artist,
+                        "album": t.album as Any,
+                        "durationSeconds": t.durationSeconds,
+                        "thumbnailUrl": t.thumbnailUrl as Any,
+                        "isExplicit": t.isExplicit
+                    ] as [String: Any]
+                }
+            ]
         }
+        try? await col.document("playlists").setData(["playlists": playlistMaps], merge: true)
 
-        // 4. data/history & data/stats
-        if let historyData = try? JSONEncoder().encode(history),
-           let historyJSON = String(data: historyData, encoding: .utf8) {
-            try? await col.document("history").setData(["eventsJson": historyJSON], merge: true)
+        // 4. data/history & data/stats (Android-compatible "events" array, merged with cloud)
+        var mergedHistory = history
+        if let existingDoc = try? await col.document("history").getDocument(),
+           let cloudEvents = existingDoc.data()?["events"] as? [[String: Any]] {
+            let localKeys = Set(history.map { "\($0.songId)_\($0.timestampMs)" })
+            for raw in cloudEvents {
+                if let parsed = Self.parseListeningEvent(raw),
+                   !localKeys.contains("\(parsed.songId)_\(parsed.timestampMs)") {
+                    mergedHistory.append(parsed)
+                }
+            }
+            mergedHistory.sort { $0.timestampMs > $1.timestampMs }
         }
+        let eventMaps: [[String: Any]] = mergedHistory.prefix(1500).map { ev in
+            [
+                "songId": ev.songId,
+                "songTitle": ev.songTitle,
+                "artistName": ev.artistName,
+                "albumName": ev.albumName as Any,
+                "thumbnailUrl": ev.thumbnailUrl as Any,
+                "timestampMs": ev.timestampMs,
+                "durationPlayedMs": ev.durationPlayedMs,
+                "songDurationMs": ev.songDurationMs,
+                "hourOfDay": ev.hourOfDay,
+                "dayOfWeek": ev.dayOfWeek,
+                "month": ev.month,
+                "year": ev.year,
+                "completed": ev.completed
+            ]
+        }
+        try? await col.document("history").setData(["events": eventMaps], merge: true)
         try? await col.document("stats").setData([
-            "totalListeningTimeMs": totalTime,
-            "totalStreams": history.count
+            "totalListeningTimeMs": mergedHistory.reduce(0) { $0 + $1.durationPlayedMs },
+            "totalStreams": mergedHistory.count
         ], merge: true)
 
         // 5. data/search_history
@@ -134,12 +181,40 @@ public final class CloudSyncManager: ObservableObject {
 
     public func restoreUserData(profile: UserProfile) async {
         guard profile.provider != .guest,
-              let key = resolveUserKey(for: profile),
-              let col = dataCollection(for: key) else { return }
+              let primaryKey = resolveUserKey(for: profile) else { return }
         isRestoring = true
         defer { isRestoring = false }
 
-        // Restore library favorites
+        // Check primary UID key, or fallback to legacy lowercase email key (matches Android CloudSyncManager.kt)
+        var activeKey = primaryKey
+        let cleanEmail = profile.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if let primaryProfileDoc = try? await dataCollection(for: primaryKey)?.document("profile").getDocument(),
+           primaryProfileDoc.exists != true,
+           primaryKey != cleanEmail,
+           let emailProfileDoc = try? await dataCollection(for: cleanEmail)?.document("profile").getDocument(),
+           emailProfileDoc.exists == true {
+            activeKey = cleanEmail
+        }
+
+        guard let col = dataCollection(for: activeKey) else { return }
+
+        // 1. Restore profile & taste weights
+        if let pDoc = try? await col.document("profile").getDocument(),
+           let pData = pDoc.data() {
+            var updated = profile
+            if let name = pData["name"] as? String, !name.isEmpty { updated.name = name }
+            if let photo = pData["photoUrl"] as? String { updated.photoUrl = photo }
+            if let bio = pData["bio"] as? String { updated.bio = bio }
+            if let username = pData["username"] as? String { updated.username = username }
+            if let onboarded = pData["hasCompletedOnboarding"] as? Bool { updated.hasCompletedOnboarding = onboarded }
+            if let favArtists = pData["favoriteArtists"] as? [String] { updated.favoriteArtists = favArtists }
+            if let favGenres = pData["favoriteGenres"] as? [String] { updated.favoriteGenres = favGenres }
+            if let aWeights = pData["artistTasteWeights"] as? [String: Int] { updated.artistTasteWeights = aWeights }
+            if let gWeights = pData["genreTasteWeights"] as? [String: Int] { updated.genreTasteWeights = gWeights }
+            onProfileRestored?(updated)
+        }
+
+        // 2. Restore library favorites
         if let doc = try? await col.document("library").getDocument(),
            let favs = doc.data()?["favorites"] as? [[String: Any]] {
             let entities = favs.compactMap { item -> FavoriteTrackEntity? in
@@ -157,21 +232,109 @@ public final class CloudSyncManager: ObservableObject {
             try? await database.favorites.insertFavorites(entities)
         }
 
-        // Restore custom playlists
-        if let doc = try? await col.document("playlists").getDocument(),
-           let jsonStr = doc.data()?["playlistsJson"] as? String,
-           let data = jsonStr.data(using: .utf8),
-           let decoded = try? JSONDecoder().decode([UserPlaylist].self, from: data) {
-            playlistsRepository.replaceSyncedPlaylists(decoded)
+        // 3. Restore custom playlists (Android "playlists" array + legacy "playlistsJson")
+        if let doc = try? await col.document("playlists").getDocument(), let data = doc.data() {
+            if let rawList = data["playlists"] as? [[String: Any]] {
+                let parsed = rawList.compactMap(Self.parseUserPlaylist)
+                playlistsRepository.replaceSyncedPlaylists(parsed)
+            } else if let jsonStr = data["playlistsJson"] as? String,
+                      let jsonData = jsonStr.data(using: .utf8),
+                      let decoded = try? JSONDecoder().decode([UserPlaylist].self, from: jsonData) {
+                playlistsRepository.replaceSyncedPlaylists(decoded)
+            }
         }
 
-        // Restore settings
+        // 4. Restore listening history (merge without duplicating)
+        if let doc = try? await col.document("history").getDocument(),
+           let rawEvents = doc.data()?["events"] as? [[String: Any]] {
+            let existing = (try? await database.listeningHistory.getAllHistoryList(limit: 1500)) ?? []
+            let existingKeys = Set(existing.map { "\($0.songId)_\($0.timestampMs)" })
+            let newEvents = rawEvents.compactMap(Self.parseListeningEvent).filter {
+                !existingKeys.contains("\($0.songId)_\($0.timestampMs)")
+            }
+            if !newEvents.isEmpty {
+                try? await database.listeningHistory.insertEvents(newEvents)
+            }
+        }
+
+        // 5. Restore search history
+        if let doc = try? await col.document("search_history").getDocument(),
+           let queries = doc.data()?["queries"] as? [[String: Any]] {
+            let items = queries.compactMap { q -> SearchHistoryEntity? in
+                guard let text = q["query"] as? String, !text.isEmpty else { return nil }
+                let ts = (q["timestampMs"] as? Int64) ?? Int64(Date().timeIntervalSince1970 * 1000)
+                return SearchHistoryEntity(query: text, timestampMs: ts)
+            }
+            if !items.isEmpty {
+                try? await database.searchHistory.insertSearchQueries(items)
+            }
+        }
+
+        // 6. Restore settings
         if let doc = try? await col.document("settings").getDocument(),
            let settingsMap = doc.data() {
             settingsRepository.applySettingsMap(settingsMap)
         }
 
-        startRemotePlaybackListener(userKey: key)
+        startRemotePlaybackListener(userKey: activeKey)
+    }
+
+    private static func parseUserPlaylist(_ dict: [String: Any]) -> UserPlaylist? {
+        guard let id = dict["id"] as? String,
+              let title = dict["title"] as? String else { return nil }
+        let rawTracks = (dict["tracks"] as? [[String: Any]]) ?? []
+        let tracks: [SieloTrack] = rawTracks.compactMap { t in
+            guard let tid = t["id"] as? String,
+                  let tTitle = t["title"] as? String,
+                  let tArtist = t["artist"] as? String else { return nil }
+            return SieloTrack(
+                id: tid,
+                title: tTitle,
+                artist: tArtist,
+                album: t["album"] as? String,
+                durationSeconds: (t["durationSeconds"] as? Int64) ?? Int64((t["durationSeconds"] as? Int) ?? 0),
+                thumbnailUrl: t["thumbnailUrl"] as? String,
+                isExplicit: (t["isExplicit"] as? Bool) ?? false
+            )
+        }
+        return UserPlaylist(
+            id: id,
+            title: title,
+            description: (dict["description"] as? String) ?? "",
+            coverUrl: dict["coverUrl"] as? String,
+            createdAt: (dict["createdAt"] as? Int64) ?? Int64(Date().timeIntervalSince1970 * 1000),
+            tracks: tracks,
+            syncUrl: dict["syncUrl"] as? String,
+            syncSource: dict["syncSource"] as? String,
+            lastSyncedAt: dict["lastSyncedAt"] as? Int64,
+            autoSyncEnabled: (dict["autoSyncEnabled"] as? Bool) ?? true
+        )
+    }
+
+    private static func parseListeningEvent(_ dict: [String: Any]) -> ListeningEventEntity? {
+        guard let songId = dict["songId"] as? String,
+              let songTitle = dict["songTitle"] as? String,
+              let artistName = dict["artistName"] as? String else { return nil }
+        let ts = (dict["timestampMs"] as? Int64) ?? Int64((dict["timestampMs"] as? Double) ?? 0)
+        let durPlayed = (dict["durationPlayedMs"] as? Int64) ?? Int64((dict["durationPlayedMs"] as? Int) ?? 5000)
+        let songDur = (dict["songDurationMs"] as? Int64) ?? Int64((dict["songDurationMs"] as? Int) ?? 0)
+        let cal = Calendar.current
+        let date = Date(timeIntervalSince1970: TimeInterval(ts) / 1000)
+        return ListeningEventEntity(
+            songId: songId,
+            songTitle: songTitle,
+            artistName: artistName,
+            albumName: dict["albumName"] as? String,
+            thumbnailUrl: dict["thumbnailUrl"] as? String,
+            timestampMs: ts,
+            durationPlayedMs: durPlayed,
+            songDurationMs: songDur,
+            hourOfDay: (dict["hourOfDay"] as? Int) ?? cal.component(.hour, from: date),
+            dayOfWeek: (dict["dayOfWeek"] as? Int) ?? cal.component(.weekday, from: date),
+            month: (dict["month"] as? Int) ?? cal.component(.month, from: date),
+            year: (dict["year"] as? Int) ?? cal.component(.year, from: date),
+            completed: (dict["completed"] as? Bool) ?? false
+        )
     }
 
     private func backupPlayback(userKey: String) async {
