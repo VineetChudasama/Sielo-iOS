@@ -391,6 +391,19 @@ public final class PlayerManager: ObservableObject {
         persistState()
     }
 
+    public func shuffleQueue() {
+        let curIdx = playbackState.queueIndex
+        let queue = playbackState.queue
+        guard curIdx >= 0, curIdx < queue.count else { return }
+        let past = Array(queue[0...curIdx])
+        let protectedEnd = min(queue.count, curIdx + 1 + playbackState.playNextCount)
+        let protectedWindow = Array(queue[(curIdx + 1)..<protectedEnd])
+        let dynamicTail = Array(queue[protectedEnd...]).shuffled()
+        playbackState.queue = past + protectedWindow + dynamicTail
+        playbackState.isShuffle = true
+        persistState()
+    }
+
     public func toggleShuffle() {
         let curIdx = playbackState.queueIndex
         let queue = playbackState.queue
@@ -438,8 +451,12 @@ public final class PlayerManager: ObservableObject {
             onListeningEvent?("play_completed", cur, playbackState.durationMs, playbackState.durationMs)
         }
         if playbackState.isLooping {
-            seekTo(0)
-            play()
+            playbackState.currentPositionMs = 0
+            player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.play()
+                }
+            }
             return
         }
         skipNext()

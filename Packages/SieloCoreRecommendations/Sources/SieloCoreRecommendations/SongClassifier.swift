@@ -6,69 +6,108 @@ public enum SongVibe: String, Sendable {
     case romantic, smoothCalm, lofi, rapHipHop, energeticParty, pop
 }
 
-/// Universal language & vibe classifier using Unicode scripts, Romanized Indic markers,
-/// curated artist maps, and Apple's NaturalLanguage (NLLanguageRecognizer) for 50+ languages.
+/// Exact port of Android's SongClassifier.kt + Apple NaturalLanguage (NLLanguageRecognizer) for 50+ languages.
 public enum SongClassifier {
-    private static let hindiArtists: Set<String> = [
-        "arijit singh", "pritam", "shreya ghoshal", "jubin nautiyal", "atif aslam",
-        "armaan malik", "vishal mishra", "sachin-jigar", "sachet-parampara", "darshan raval",
-        "amit trivedi", "a.r. rahman", "kk", "sonu nigam", "mohit chauhan", "badshah",
-        "raftaar", "divine", "kr$na", "seedhe maut", "king", "anuv jain", "prateek kuhad",
-        "neha kakkar", "tanishk bagchi", "mithoon", "shankar mahadevan", "sunidhi chauhan",
-        "udit narayan", "alka yagnik", "kumar sanu", "kishore kumar", "lata mangeshkar",
-        "rahat fateh ali khan", "vishal-shekhar", "ajay-atul", "b praak", "jaani",
-        "tulsi kumar", "stebin ben", "rochak kohli", "shaan", "kailash kher",
-        "rekha bhardwaj", "lucky ali", "papon", "ankit tiwari", "mustafa zahid",
-        "javed ali", "mohammad irfan", "benny dayal", "neeti mohan", "jonita gandhi",
-        "palak muchhal", "asees kaur", "jasleen royal", "zaeden", "ritviz", "nucleya",
-        "faheem abdullah", "arslan nizami", "hassan raheem", "ali sethi", "kaifi khalil",
-        "aditya rikhari", "t-series", "zee music", "sony music india", "utkarsh sharma",
-        "shankar-ehsaan-loy", "salim-sulaiman", "himesh reshammiya", "yo yo honey singh",
-        "honey singh", "mika singh", "sukhwinder singh", "monali thakur", "shilpa rao"
+    private static let hindiArtists: [String] = [
+        "lost stories", "zaeden", "ritviz", "the local train", "twin strings", "when chai met toast",
+        "taba chake", "lifafa", "peter cat recording co", "yellow diary", "the yellow diary",
+        "anand bhaskar collective", "achint", "sanah moidutty", "shirley setia", "jonita gandhi",
+        "arjun kanungo", "nikhita gandhi", "yashraj", "karan kanchan", "sez on the beat", "sickflip",
+        "nucleya", "papon", "parvaaz", "aswekeepsearching", "kushagra", "aditya a", "aditya rikhari",
+        "raghav chaitanya", "osho jain", "madhur sharma", "rahul jain", "bayaan", "mitraz",
+        "ali sethi", "abdul hannan", "kaavish", "kaifi khalil", "hasan raheem", "hassan raheem", "asif ballaj", "shae gill",
+        "anuv jain", "prateek kuhad", "jasleen royal", "lucky ali", "sanam", "outstation",
+        "arijit singh", "arijit", "atif aslam", "atif", "shreya ghoshal", "shreya",
+        "jubin nautiyal", "jubin", "mohit chauhan", "armaan malik", "armaan", "amal mallik", "amaal mallik",
+        "vishal mishra", "darshan raval", "sonu nigam", "pritam", "sachin-jigar", "sachin jigar",
+        "mithoon", "shankar-ehsaan-loy", "shankar ehsaan loy", "amit trivedi", "neha kakkar",
+        "sunidhi chauhan", "sunidhi", "javed ali", "akhil sachdeva", "sachet tandon", "sachet",
+        "parampara", "neeti mohan", "akasa", "kanika kapoor", "tulsi kumar", "dhvani bhanushali",
+        "shilpa rao", "ash king", "divine", "seedhe maut", "kr$na", "krsna", "mc stan", "raftaar",
+        "badshah", "emiway bantai", "emiway", "paradox", "bella", "ikka", "fotty seven",
+        "young stunners", "talha anjum", "talhah yunus", "karma", "epr", "raga", "king",
+        "dino james", "rawal", "bharg", "kk", "kumar sanu", "alka yagnik", "udit narayan",
+        "kishore kumar", "lata mangeshkar", "mohammed rafi", "rafi", "babul supriyo", "shaan",
+        "mustafa zahid", "falak shabir", "roop kumar rathod", "pankaj udhas", "jagjit singh",
+        "ghulam ali", "rahat fateh ali khan", "nusrat fateh ali khan", "nusrat", "sabri brothers",
+        "abida parveen", "salim-sulaiman", "salim sulaiman", "vishal-shekhar", "vishal shekhar",
+        "vishal dadlani", "shekhar ravjiani", "himesh reshammiya", "himesh", "mika singh", "mika",
+        "coke studio", "t-series", "zee music", "sony music india", "yrf", "saregama", "tips official",
+        "faheem abdullah", "arslan nizami", "stebin ben", "rochak kohli", "ankit tiwari", "palak muchhal", "asees kaur"
     ]
 
-    private static let punjabiArtists: Set<String> = [
-        "diljit dosanjh", "ap dhillon", "karan aujla", "sidhu moose wala", "shubh",
-        "ammy virk", "gurdas maan", "harrdy sandhu", "jass manak", "guru randhawa",
-        "talwiinder", "arpit bala", "prophec", "navaan sandhu", "garry sandhu",
-        "parmish verma", "jassi gill", "babbu maan", "satinder sartaaj", "gippy grewal",
-        "nimrat khaira", "sunanda sharma", "cheema y", "talha anjum", "young stunners",
-        "wazir patar", "arjan dhillon", "amrinder gill", "raf-saperra", "sukha", "channi nattan"
+    private static let punjabiArtists: [String] = [
+        "ap dhillon", "diljit dosanjh", "diljit", "karan aujla", "sidhu moose", "moose wala",
+        "shubh", "talwiinder", "gurinder gill", "amrit maan", "jassie gill", "jassi gill", "harrdy sandhu",
+        "prem dhillon", "the prophec", "prophec", "b praak", "jaani", "mankirt aulakh", "jass manak",
+        "ammy virk", "parmish verma", "jordan sandhu", "kulwinder billa", "garry sandhu",
+        "jasmine sandlas", "sunanda sharma", "nimrat khaira", "baani sandhu", "jenny johal",
+        "korala maan", "hustinder", "arjan dhillon", "navaan sandhu", "cheema y", "gur sidhu",
+        "bohemia", "imran khan", "pav dharia", "mickey singh", "sukhe", "yo yo honey singh", "honey singh", "guru randhawa"
     ]
 
-    private static let southArtists: Set<String> = [
-        "anirudh ravichander", "yuvan shankar raja", "thaman s", "devi sri prasad",
-        "sid sriram", "vijay antony", "ilayaraja", "santhosh narayanan", "gv prakash",
-        "harris jayaraj", "hesham abdul wahab", "sushin shyam", "pradeep kumar",
-        "sp balasubrahmanyam", "s.p. balasubrahmanyam"
+    private static let southArtists: [String] = [
+        "anirudh ravichander", "anirudh", "sid sriram", "yuvan shankar raja", "yuvan",
+        "harris jayaraj", "santhosh narayanan", "devi sri prasad", "dsp", "thaman s", "thaman",
+        "sushin shyam", "g. v. prakash", "gv prakash", "hesham abdul wahab", "a.r. rahman",
+        "ar rahman", "spb", "balasubrahmanyam", "k. s. chithra", "chithra", "chinmayi",
+        "d. imman", "sean roldan", "ghibran", "vidyasagar", "ilaiyaraaja", "ilayaraja",
+        "m. m. keeravani", "keeravaani", "hiphop tamizha", "sam c. s.", "leon james"
     ]
 
-    private static let koreanArtists: Set<String> = [
+    private static let koreanArtists: [String] = [
         "bts", "blackpink", "newjeans", "stray kids", "iu", "exo", "twice", "seventeen",
         "jungkook", "jimin", "suga", "j-hope", "lisa", "jennie", "aespa", "le sserafim"
     ]
 
-    private static let latinArtists: Set<String> = [
+    private static let latinArtists: [String] = [
         "bad bunny", "j balvin", "karol g", "feid", "shakira", "daddy yankee",
         "maluma", "ozuna", "rauw alejandro", "peso pluma", "rosalia", "anitta"
     ]
 
-    private static let hindiTitleKeywords: Set<String> = [
-        "ishq", "pyaar", "pyar", "dil", "tum", "mera", "meri", "mere", "tera", "teri", "tere",
-        "yaar", "zindagi", "mohabbat", "naina", "sajna", "khuda", "sanam", "rabba", "duniya",
-        "raanjha", "heer", "tujhe", "hum", "humdum", "chahun", "kaise", "kyun", "kya",
-        "aankhon", "saanson", "khamoshiyan", "beintehaan", "channa", "kesariya", "apna",
-        "pal", "raat", "chand", "chandni", "saath", "humsafar", "ashiqui", "aashiqui",
-        "shayad", "zaalima", "gerua", "janam", "maahi", "fitoor", "bedardeya", "pehle",
-        "kabira", "ilahi", "subhanallah", "agar", "bin", "bina", "deewana", "deewani",
-        "mast", "malang", "kalank", "tadap", "judai", "dard", "khwab", "sapna", "mehboob",
-        "jatt", "gabru", "mundiyan", "kudi", "sohniye", "pind", "patiala", "chitta", "yaari"
+    private static let hindiKeywords: Set<String> = [
+        "dil", "ishq", "pyaar", "pyar", "tere", "teri", "mera", "meri", "hum", "tum",
+        "humsafar", "raat", "raatan", "aankhon", "naina", "barsaat", "baarishein",
+        "zindagi", "sanam", "jaan", "khuda", "sukoon", "shiddat", "kasam", "duniya",
+        "afreen", "fitoor", "kahaani", "kahani", "chaha", "deewana", "aasman", "hawa", "sajna",
+        "rooh", "channa", "mehboob", "tujhe", "apna", "apne", "saath", "chal",
+        "kabhi", "pehla", "kuch", "koi", "khwab", "dard", "yaad", "judai", "jeena",
+        "marne", "rang", "suroor", "waada", "khabar", "jogan", "soch", "akhiyaan",
+        "saajna", "maahi", "ve", "tu", "hai", "yeh", "woh", "nahin", "kyun", "kesariya",
+        "tumhi", "kasoor", "alvida", "musafir", "muskurane", "chupke", "duaa", "dua",
+        "shayad", "bekhayali", "bol", "tera", "rabba", "khairiyat", "ghungroo", "chale",
+        "taaj", "taj", "sunehra", "sunehre", "sunehri", "afsana", "afsanay", "khoya",
+        "dhundhta", "dhundhla", "bematlab", "choolo", "waqt", "parinda",
+        "safarnama", "manzil", "intezaar", "intezar", "khwaab", "khwahish", "khwabon",
+        "junoon", "mohabbat", "dastaan", "fariyaad", "jazbaat", "ehsaas", "nazrein",
+        "hawayein", "badal", "saaya", "tasveer", "tamanna", "khushboo", "umeed", "jahan",
+        "shikwa", "rehnuma", "mann", "banjara", "sufi", "malang", "ibadat", "deewangi",
+        "aashiqui", "aashiq", "jogi", "jogiya", "ranjha", "piya", "sawariya", "tarana",
+        "geet", "awaaz", "awaz", "chalo", "dooriyan", "doorie", "kareeb", "paas",
+        "lamha", "lamhe", "zamana", "chaand", "chand", "sitare", "khamoshi", "mishri",
+        "husn", "gul", "faasle", "faasley", "juda", "hasrat", "kashmakash", "nazar",
+        "khayaal", "khayal", "leja", "bedardeya", "pehle"
+    ]
+
+    private static let punjabiKeywords: Set<String> = [
+        "kudi", "munda", "yaari", "pind", "jatt", "sohneya", "gedi", "wakhra",
+        "gabru", "chobbar", "bapu", "punjab", "sohna", "suit", "lahore", "jatti",
+        "akh", "surma", "mittran", "mitran", "yaar", "patiala", "jalandhar", "amritsar",
+        "cheques", "dhol", "bhangra", "gidda", "boliyan", "tappe", "koka", "jutti",
+        "chitta", "paranda", "jhanjhar", "taare", "mutiyare", "challa", "jugni",
+        "pagri", "turban", "sardaar", "sardar", "kharku", "pendu", "velly", "badmashi",
+        "dhillon", "dosanjh", "aujla", "moosewala", "talwiinder"
+    ]
+
+    private static let latinKeywords: Set<String> = [
+        "amor", "te quiero", "corazon", "noche", "baila", "ella", "beso", "loco",
+        "loca", "vida", "suave", "reggaeton", "playa", "amiga", "senorita", "despacito",
+        "mamacita", "bonita", "contigo", "siempre"
     ]
 
     /// Returns a canonical ISO language code ("en", "hi", "pa", "south", "ko", "ja", "es", "fr", "ar", etc.).
     public static func detectLanguage(_ track: SieloTrack) -> String {
         let combined = "\(track.title) \(track.artist)"
-        // 1. Unicode script detection (instant & exact)
         for scalar in combined.unicodeScalars {
             let v = scalar.value
             if (0x0A00...0x0A7F).contains(v) { return "pa" }
@@ -80,23 +119,19 @@ public enum SongClassifier {
             if (0x0400...0x04FF).contains(v) { return "ru" }
         }
 
-        // 2. Curated artist matching
-        let artistLower = track.artist.lowercased()
+        let artistLang = detectLanguage(forArtist: track.artist)
+        if artistLang != "en" { return artistLang }
+
+        let tokens = track.title.lowercased().split { !$0.isLetter }.map(String.init)
+        if tokens.contains(where: { punjabiKeywords.contains($0) }) { return "pa" }
+        if tokens.contains(where: { hindiKeywords.contains($0) }) { return "hi" }
+        if tokens.contains(where: { latinKeywords.contains($0) }) { return "es" }
+
         let albumLower = (track.album ?? "").lowercased()
-        if punjabiArtists.contains(where: { artistLower.contains($0) }) { return "pa" }
-        if hindiArtists.contains(where: { artistLower.contains($0) }) { return "hi" }
-        if southArtists.contains(where: { artistLower.contains($0) }) { return "south" }
-        if koreanArtists.contains(where: { artistLower.contains($0) }) { return "ko" }
-        if latinArtists.contains(where: { artistLower.contains($0) }) { return "es" }
-
-        // 3. Album / Title Bollywood / Hindi markers (handles Romanized Hindi)
-        if albumLower.contains("motion picture") || albumLower.contains("bollywood") || albumLower.contains("from \"") {
-            // Check if title has any Indic/Bollywood clue or Indian film pattern
-            if containsHindiMarker(track.title) || containsHindiMarker(albumLower) { return "hi" }
+        if albumLower.contains("bollywood") || albumLower.contains("hindi") || albumLower.contains("t-series") {
+            return "hi"
         }
-        if containsHindiMarker(track.title) { return "hi" }
 
-        // 4. Apple NaturalLanguage recognizer for universal language detection (es, fr, de, pt, it, tr, id, en, etc.)
         let sample = "\(track.title) \(track.album ?? "")".trimmingCharacters(in: .whitespacesAndNewlines)
         let recognizer = NLLanguageRecognizer()
         recognizer.processString(sample)
@@ -120,13 +155,6 @@ public enum SongClassifier {
         return "en"
     }
 
-    private static func containsHindiMarker(_ text: String) -> Bool {
-        let tokens = text.lowercased().split { !$0.isLetter }.map(String.init)
-        let hits = tokens.filter { hindiTitleKeywords.contains($0) }.count
-        return hits >= 1
-    }
-
-    /// Universal strict language isolation: every language stays in its own lane.
     public static func isLanguageCompatible(seed: String, candidate: String) -> Bool {
         seed == candidate
     }

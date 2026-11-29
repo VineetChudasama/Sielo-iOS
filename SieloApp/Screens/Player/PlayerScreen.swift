@@ -305,10 +305,11 @@ public struct PlayerScreen: View {
         return List {
             if let cur = state.currentTrack {
                 Section("NOW PLAYING") {
-                    HStack {
-                        VStack(alignment: .leading) {
-                            Text(cur.title).font(SieloTypography.titleSmall).foregroundColor(SieloColors.sand)
-                            Text(cur.artist).font(SieloTypography.bodySmall).foregroundColor(SieloColors.textSecondary)
+                    HStack(spacing: 12) {
+                        TrackArtworkView(title: cur.title, artist: cur.artist, urlString: cur.thumbnailUrl, size: 46, cornerRadius: 8)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(cur.title).font(SieloTypography.titleSmall).foregroundColor(SieloColors.sand).lineLimit(1)
+                            Text(cur.artist).font(SieloTypography.bodySmall).foregroundColor(SieloColors.textSecondary).lineLimit(1)
                         }
                         Spacer()
                         Image(systemName: "waveform").foregroundColor(SieloColors.sand)
@@ -317,32 +318,65 @@ public struct PlayerScreen: View {
                 }
             }
 
-            Section("UP NEXT (\(upcoming.count))") {
+            Section {
                 ForEach(Array(upcoming.enumerated()), id: \.element.id) { offset, track in
                     Button {
                         playerManager.playTrack(track, queue: state.queue, resetScope: false)
                     } label: {
-                        VStack(alignment: .leading) {
-                            Text(track.title).font(SieloTypography.bodyLarge).foregroundColor(SieloColors.cream)
-                            Text(track.artist).font(SieloTypography.bodySmall).foregroundColor(SieloColors.textSecondary)
+                        HStack(spacing: 12) {
+                            TrackArtworkView(title: track.title, artist: track.artist, urlString: track.thumbnailUrl, size: 46, cornerRadius: 8)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(track.title).font(SieloTypography.bodyLarge).foregroundColor(SieloColors.cream).lineLimit(1)
+                                Text(track.artist).font(SieloTypography.bodySmall).foregroundColor(SieloColors.textSecondary).lineLimit(1)
+                            }
+                            Spacer()
                         }
                     }
                     .listRowBackground(SieloColors.oxfordBlue)
                     .swipeActions(edge: .trailing) {
                         Button(role: .destructive) {
-                            playerManager.removeTrackFromQueue(at: upcomingStart + offset)
+                            withAnimation(.spring(response: 0.32, dampingFraction: 0.8)) {
+                                playerManager.removeTrackFromQueue(at: upcomingStart + offset)
+                            }
                         } label: {
                             Label("Remove", systemImage: "trash")
                         }
                     }
                 }
                 .onMove { from, to in
-                    if let first = from.first {
-                        playerManager.reorderUpcomingTracks(fromOffset: first, toOffset: to)
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.8)) {
+                        if let first = from.first {
+                            playerManager.reorderUpcomingTracks(fromOffset: first, toOffset: to)
+                        }
+                    }
+                }
+            } header: {
+                HStack {
+                    Text("UP NEXT (\(upcoming.count))")
+                        .font(SieloTypography.labelMedium)
+                        .foregroundColor(SieloColors.textSecondary)
+                    Spacer()
+                    Button {
+                        withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+                            playerManager.shuffleQueue()
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "shuffle")
+                            Text("Shuffle")
+                        }
+                        .font(SieloTypography.labelSmall)
+                        .foregroundColor(SieloColors.obsidianBlack)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(SieloColors.sand)
+                        .clipShape(Capsule())
                     }
                 }
             }
         }
+        .environment(\.editMode, .constant(.active))
+        .animation(.spring(response: 0.32, dampingFraction: 0.8), value: state.queue)
         .scrollContentBackground(.hidden)
         .background(SieloColors.obsidianBlack)
     }
