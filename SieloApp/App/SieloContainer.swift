@@ -1,5 +1,7 @@
 import Foundation
 import Combine
+import FirebaseCore
+import FirebaseAuth
 import SieloCoreModels
 import SieloCoreDatabase
 import SieloCoreNetwork
@@ -43,8 +45,12 @@ public final class SieloContainer: ObservableObject {
             playlistsRepository: playlists
         )
         let listenMgr = ListenTogetherManager(playerManager: player)
-        let autoplay = AutoplayQueueEngine(database: db)
-        let dispatcher = ListeningEventDispatcher()
+        let apiClient = RecommendationApiClient(tokenProvider: {
+            guard FirebaseApp.app() != nil, let user = Auth.auth().currentUser else { return nil }
+            return try? await user.getIDToken()
+        })
+        let autoplay = AutoplayQueueEngine(database: db, apiClient: apiClient)
+        let dispatcher = ListeningEventDispatcher(apiClient: apiClient)
 
         self.playerManager = player
         self.settingsRepository = settings
