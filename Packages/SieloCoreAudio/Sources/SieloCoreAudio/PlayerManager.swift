@@ -387,7 +387,13 @@ public final class PlayerManager: ObservableObject {
         guard base >= 0, base < playbackState.queue.count else { return }
         let head = Array(playbackState.queue[..<base])
         var upcoming = Array(playbackState.queue[base...])
-        upcoming.move(fromOffsets: fromOffsets, toOffset: toOffset)
+        let validOffsets = fromOffsets.filter { $0 >= 0 && $0 < upcoming.count }
+        let moving = validOffsets.sorted().map { upcoming[$0] }
+        for offset in validOffsets.sorted(by: >) {
+            upcoming.remove(at: offset)
+        }
+        let adjustedTarget = toOffset - validOffsets.filter { $0 < toOffset }.count
+        upcoming.insert(contentsOf: moving, at: max(0, min(adjustedTarget, upcoming.count)))
         playbackState.queue = head + upcoming
         persistState()
     }
