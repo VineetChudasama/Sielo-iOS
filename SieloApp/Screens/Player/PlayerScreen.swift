@@ -16,6 +16,7 @@ public struct PlayerScreen: View {
     @State private var lyricOffsetMs: Int64 = 0
     @State private var showTransliterated: Bool = false
     @State private var vinylAngle: Double = 0
+    @State private var isReorderingQueue: Bool = false
     @StateObject private var glowLoader = ArtworkGlowLoader()
 
     public init(playerManager: PlayerManager, dragOffset: Binding<CGFloat>, onClose: @escaping () -> Void) {
@@ -333,29 +334,49 @@ public struct PlayerScreen: View {
                         }
                     }
                     .listRowBackground(SieloColors.oxfordBlue)
-                    .swipeActions(edge: .trailing) {
+                    .swipeActions(edge: .leading, allowsFullSwipe: true) {
                         Button(role: .destructive) {
                             withAnimation(.spring(response: 0.32, dampingFraction: 0.8)) {
                                 playerManager.removeTrackFromQueue(at: upcomingStart + offset)
                             }
                         } label: {
-                            Label("Remove", systemImage: "trash")
+                            Label("Remove", systemImage: "trash.fill")
+                        }
+                    }
+                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                        Button(role: .destructive) {
+                            withAnimation(.spring(response: 0.32, dampingFraction: 0.8)) {
+                                playerManager.removeTrackFromQueue(at: upcomingStart + offset)
+                            }
+                        } label: {
+                            Label("Remove", systemImage: "trash.fill")
                         }
                     }
                 }
                 .onMove { from, to in
                     withAnimation(.spring(response: 0.32, dampingFraction: 0.8)) {
-                        if let first = from.first {
-                            playerManager.reorderUpcomingTracks(fromOffset: first, toOffset: to)
-                        }
+                        playerManager.reorderUpcomingTracks(fromOffsets: from, toOffset: to)
                     }
                 }
             } header: {
-                HStack {
+                HStack(spacing: 8) {
                     Text("UP NEXT (\(upcoming.count))")
                         .font(SieloTypography.labelMedium)
                         .foregroundColor(SieloColors.textSecondary)
                     Spacer()
+                    Button {
+                        withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
+                            isReorderingQueue.toggle()
+                        }
+                    } label: {
+                        Text(isReorderingQueue ? "Done" : "Reorder")
+                            .font(SieloTypography.labelSmall)
+                            .foregroundColor(isReorderingQueue ? SieloColors.obsidianBlack : SieloColors.cream)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(isReorderingQueue ? SieloColors.sageGreen : SieloColors.oxfordBlue)
+                            .clipShape(Capsule())
+                    }
                     Button {
                         withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
                             playerManager.shuffleQueue()
@@ -375,7 +396,7 @@ public struct PlayerScreen: View {
                 }
             }
         }
-        .environment(\.editMode, .constant(.active))
+        .environment(\.editMode, .constant(isReorderingQueue ? .active : .inactive))
         .animation(.spring(response: 0.32, dampingFraction: 0.8), value: state.queue)
         .scrollContentBackground(.hidden)
         .background(SieloColors.obsidianBlack)

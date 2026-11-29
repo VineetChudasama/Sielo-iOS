@@ -382,14 +382,13 @@ public final class PlayerManager: ObservableObject {
         persistState()
     }
 
-    public func reorderUpcomingTracks(fromOffset: Int, toOffset: Int) {
+    public func reorderUpcomingTracks(fromOffsets: IndexSet, toOffset: Int) {
         let base = playbackState.queueIndex + 1
-        let fromIdx = base + fromOffset
-        let toIdx = base + toOffset
-        guard fromIdx >= base, toIdx >= base,
-              fromIdx < playbackState.queue.count, toIdx < playbackState.queue.count else { return }
-        let moved = playbackState.queue.remove(at: fromIdx)
-        playbackState.queue.insert(moved, at: toIdx)
+        guard base >= 0, base < playbackState.queue.count else { return }
+        let head = Array(playbackState.queue[..<base])
+        var upcoming = Array(playbackState.queue[base...])
+        upcoming.move(fromOffsets: fromOffsets, toOffset: toOffset)
+        playbackState.queue = head + upcoming
         persistState()
     }
 
