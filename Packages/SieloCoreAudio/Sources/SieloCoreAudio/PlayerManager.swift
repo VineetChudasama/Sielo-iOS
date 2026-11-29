@@ -22,6 +22,7 @@ public final class PlayerManager: ObservableObject {
 
     // Callbacks wired by App / Recommendations
     public var onTrackPlayedTasteListener: ((_ artist: String, _ genre: String) -> Void)?
+    public var onTrackTransitionLearned: ((_ from: SieloTrack, _ to: SieloTrack) -> Void)?
     public var onListeningEvent: ((_ eventType: String, _ track: SieloTrack, _ positionMs: Int64, _ durationMs: Int64) -> Void)?
     public var userTasteSeedsProvider: (() -> [String])?
     public var autoplayReplenisher: ((_ seed: SieloTrack, _ excludedIds: Set<String>) async -> [SieloTrack])?
@@ -48,6 +49,7 @@ public final class PlayerManager: ObservableObject {
     private var favoredSongIds: Set<String> = []
     private var favoredArtists: [String: Int] = [:]
     private var hasBoostedCurrentTrack = false
+    private var lastVerifiedPlayedTrack: SieloTrack?
 
     public init(database: SieloDatabase) {
         self.database = database
@@ -561,6 +563,10 @@ public final class PlayerManager: ObservableObject {
             completed: false
         )
         currentTrackEventId = try? await database.listeningHistory.insertEvent(event)
+        if let prev = lastVerifiedPlayedTrack, prev.id != track.id {
+            onTrackTransitionLearned?(prev, track)
+        }
+        lastVerifiedPlayedTrack = track
         onTrackPlayedTasteListener?(track.artist, "")
         onListeningEvent?("playback_progress", track, playbackState.currentPositionMs, playbackState.durationMs)
     }

@@ -233,6 +233,12 @@ public final class UserManager: ObservableObject {
         saveUser(user)
     }
 
+    public func boostArtistTasteWeight(_ artist: String, by amount: Int) {
+        guard var user = currentUser, !artist.isEmpty, amount > 0 else { return }
+        user.artistTasteWeights[artist, default: 0] += amount
+        saveUser(user)
+    }
+
     public func toggleFollowArtist(_ artistName: String) {
         guard var user = currentUser else { return }
         if let idx = user.favoriteArtists.firstIndex(where: { $0.caseInsensitiveCompare(artistName) == .orderedSame }) {

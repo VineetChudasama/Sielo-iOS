@@ -66,6 +66,12 @@ public final class SieloContainer: ObservableObject {
         player.onTrackPlayedTasteListener = { [weak userMgr] artist, genre in
             userMgr?.recordSongPlayed(artist: artist, genre: genre)
         }
+        player.onTrackTransitionLearned = { prev, next in
+            Task {
+                await ListeningPatternStore.shared.recordTransition(from: prev, to: next)
+                await ListeningPatternStore.shared.persist()
+            }
+        }
         player.userTasteSeedsProvider = { [weak userMgr] in
             guard let userMgr else { return [] }
             return userMgr.getTopTasteArtists() + (userMgr.currentUser?.favoriteArtists ?? [])

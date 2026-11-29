@@ -1,8 +1,10 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import SieloCoreModels
 import SieloCoreDatabase
 import SieloCoreAudio
 import SieloCorePlaylistImport
+import SieloCoreRecommendations
 
 // MARK: - ProfileScreen (mirrors ProfileScreen.kt)
 
@@ -255,8 +257,7 @@ public struct SettingsScreen: View {
                     AccountSettingsSubscreen(userManager: container.userManager)
                 }
                 NavigationLink("Connected Services") {
-                    Text("Google & Sielo Cloud Sync Active").foregroundColor(SieloColors.cream)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity).background(SieloColors.obsidianBlack)
+                    YouTubeHistoryImportView()
                 }
             }
 
@@ -332,6 +333,87 @@ public struct SettingsScreen: View {
         .background(SieloColors.obsidianBlack.ignoresSafeArea())
         .navigationTitle("Settings")
         .onDisappear { router.isBottomBarHiddenForDetail = false }
+    }
+}
+
+private struct YouTubeHistoryImportView: View {
+    @EnvironmentObject private var container: SieloContainer
+    @State private var showFileImporter = false
+    @State private var isImporting = false
+    @State private var resultMessage = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Train Model from YouTube History")
+                .font(SieloTypography.headlineSmall)
+                .foregroundColor(SieloColors.cream)
+
+            Text("Export your YouTube & YouTube Music watch-history.json from takeout.google.com (JSON format). Sielo filters out all non-music videos, learns your song listening order and play frequency, and trains both your personal & cloud recommendation models.")
+                .font(SieloTypography.bodyMedium)
+                .foregroundColor(SieloColors.textSecondary)
+
+            Button {
+                showFileImporter = true
+            } label: {
+                HStack {
+                    Image(systemName: "doc.badge.plus")
+                    Text(isImporting ? "Learning Listening Patterns..." : "Import watch-history.json")
+                        .font(SieloTypography.titleSmall)
+                }
+                .foregroundColor(SieloColors.obsidianBlack)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 14)
+                .background(SieloColors.sand)
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+            }
+            .disabled(isImporting)
+
+            if !resultMessage.isEmpty {
+                Text(resultMessage)
+                    .font(SieloTypography.bodyMedium)
+                    .foregroundColor(SieloColors.sageGreen)
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(SieloColors.oxfordBlue)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+            }
+
+            Spacer()
+        }
+        .padding(20)
+        .background(SieloColors.obsidianBlack.ignoresSafeArea())
+        .navigationTitle("YouTube History Training")
+        .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.json]) { res in
+            guard case .success(let url) = res else { return }
+            isImporting = true
+            resultMessage = ""
+            Task {
+                let accessed = url.startAccessingSecurityScopedResource()
+                defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+                do {
+                    let data = try Data(contentsOf: url)
+                    let userMgr = container.userManager
+                    let summary = try await YouTubeHistoryLearner.shared.importTakeoutJSON(
+                        data: data,
+                        userId: userMgr.currentUser?.id,
+                        database: container.database,
+                        dispatcher: container.eventDispatcher,
+                        onArtistWeight: { artist, weight in
+                            Task { @MainActor in
+                                userMgr.boostArtistTasteWeight(artist, by: weight)
+                            }
+                        }
+                    )
+                    if let user = userMgr.currentUser {
+                        await container.cloudSyncManager.backupAll(profile: user)
+                    }
+                    resultMessage = "Imported \(summary.musicTracksImported) music tracks (skipped \(summary.nonMusicSkipped) non-music videos) and learned \(summary.transitionsLearned) song-to-song transitions!"
+                } catch {
+                    resultMessage = "Import failed: \(error.localizedDescription)"
+                }
+                isImporting = false
+            }
+        }
     }
 }
 

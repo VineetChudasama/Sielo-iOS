@@ -101,13 +101,24 @@ public actor AutoplayQueueEngine {
             SongClassifier.isLanguageCompatible(seed: seedLang, candidate: SongClassifier.detectLanguage(forArtist: $0))
         }
 
-        // Pool A with exponential recency decay: playCount * exp(-daysAgo / 30.0) + language-matched taste/favorites
-        let poolAStats = (try? await database.listeningHistory.getSongsByArtists(combinedArtists)) ?? []
+        // Pool A: Sequential listening transitions (what user plays right after this song/artist)
+        // + exponential recency decay (playCount * exp(-daysAgo / 30.0)) + language-matched taste/favorites
+        let sequentialSongIds = Set(await ListeningPatternStore.shared.nextSongIds(after: seedSong.id, limit: 10))
+        let sequentialArtists = await ListeningPatternStore.shared.nextArtists(after: seedSong.artist, limit: 5)
+        let poolAArtists = Array(Set(combinedArtists + sequentialArtists)).filter {
+            SongClassifier.isLanguageCompatible(seed: seedLang, candidate: SongClassifier.detectLanguage(forArtist: $0))
+        }
+
+        let poolAStats = (try? await database.listeningHistory.getSongsByArtists(poolAArtists)) ?? []
         let historyPoolA = poolAStats
             .sorted { a, b in
+                let seqBoostA = sequentialSongIds.contains(a.songId) ? 100.0 : 0.0
+                let seqBoostB = sequentialSongIds.contains(b.songId) ? 100.0 : 0.0
                 let daysA = max(0, (nowMs - Double(a.lastPlayedMs)) / 86_400_000.0)
                 let daysB = max(0, (nowMs - Double(b.lastPlayedMs)) / 86_400_000.0)
-                return (Double(a.playCount) * exp(-daysA / 30.0)) > (Double(b.playCount) * exp(-daysB / 30.0))
+                let scoreA = seqBoostA + (Double(a.playCount) * exp(-daysA / 30.0))
+                let scoreB = seqBoostB + (Double(b.playCount) * exp(-daysB / 30.0))
+                return scoreA > scoreB
             }
             .map { SieloTrack(id: $0.songId, title: $0.songTitle, artist: $0.artistName, album: $0.albumName, thumbnailUrl: $0.thumbnailUrl) }
         var poolA = historyPoolA + tasteTracks.filter {
