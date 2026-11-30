@@ -161,32 +161,35 @@ public actor AutoplayQueueEngine {
         }
 
         func cleanFilter(_ tracks: [SieloTrack]) -> [SieloTrack] {
-            tracks.filter { track in
+            let filtered = tracks.filter { track in
                 !blockedIds.contains(track.id) &&
                 !isTitleTooSimilar(track.title, seedTitle: seedSong.title) &&
-                !TrackMatchValidator.isCleanOrCensored(track.title) &&
-                !TrackMatchValidator.isCoverOrKaraokeTrack(track.title, artist: track.artist) &&
+                !TrackMatchValidator.isFakeOrSpamSong(track) &&
+                !TrackMatchValidator.isCompilationAlbum(track.album, artist: track.artist) &&
                 SongClassifier.isLanguageCompatible(seed: seedLang, candidate: SongClassifier.detectLanguage(track)) &&
                 SongClassifier.isVibeCompatible(seed: seedVibe, candidate: SongClassifier.detectVibe(track))
             }
+            return TrackMatchValidator.deduplicateTracks(filtered)
         }
 
         let cleanA = cleanFilter(poolA)
         let cleanB = cleanFilter(poolB)
         let cleanC = cleanFilter(poolC)
 
-        // 3. Allocate 60% Pool A / 25% Pool B / 15% Pool C
+        // 3. Allocate 60% Pool A / 25% Pool B / 15% Pool C (deduplicating by canonicalTrackKey across pools)
         let countA = Int(Double(batchSize) * 0.60)
         let countB = Int(Double(batchSize) * 0.25)
         let countC = max(0, batchSize - countA - countB)
 
         var combined: [SieloTrack] = []
-        var seen = Set<String>()
+        var seenIds = Set<String>()
+        var seenCanonical = Set<String>([TrackMatchValidator.canonicalTrackKey(seedSong)])
 
         func take(_ source: [SieloTrack], maxCount: Int) {
             var added = 0
             for t in source where added < maxCount {
-                if seen.insert(t.id).inserted {
+                let canonKey = TrackMatchValidator.canonicalTrackKey(t)
+                if seenIds.insert(t.id).inserted && seenCanonical.insert(canonKey).inserted {
                     combined.append(t)
                     added += 1
                 }

@@ -449,7 +449,7 @@ public struct HomeScreen: View {
 
         async let searchRes = InnerTubeClient.shared.search(query: seedQuery)
         async let artistsRes = InnerTubeClient.shared.searchArtists(query: seedQuery)
-        songsForYou = await searchRes.tracks
-        similarArtists = Array((await artistsRes).prefix(10))
+        songsForYou = TrackMatchValidator.filterAuthenticTracks(await searchRes.tracks)
+        similarArtists = Array(TrackMatchValidator.filterFakeAndDuplicateArtists(await artistsRes).prefix(10))
     }
 }

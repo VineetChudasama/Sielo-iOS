@@ -150,7 +150,11 @@ public struct ArtistProfileScreen: View {
         }
         .task(id: artist.name) {
             isLoading = true
-            details = await MusicMetadataRepository.shared.getArtistDetails(artist.name)
+            if var loaded = await MusicMetadataRepository.shared.getArtistDetails(artist.name) {
+                loaded.topSongs = TrackMatchValidator.filterAuthenticTracks(loaded.topSongs)
+                loaded.similarArtists = TrackMatchValidator.filterFakeAndDuplicateArtists(loaded.similarArtists)
+                details = loaded
+            }
             isLoading = false
         }
     }

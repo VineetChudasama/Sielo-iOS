@@ -37,9 +37,8 @@ public actor InnerTubeClient {
         async let ytTracks = searchYouTubeMusic(query: trimmed)
 
         let combined = await saavnTracks + ytTracks
-        let filtered = combined.filter { isPureMusicTrack($0) }
-        let deduped = TrackMatchValidator.deduplicateTracks(filtered)
-        return SearchResult(tracks: deduped, albums: [])
+        let authentic = TrackMatchValidator.filterAuthenticTracks(combined)
+        return SearchResult(tracks: authentic, albums: [])
     }
 
     public func searchArtists(query: String) async -> [SieloArtist] {
@@ -53,7 +52,7 @@ public actor InnerTubeClient {
                   let results = json["results"] as? [[String: Any]] else {
                 return []
             }
-            return results.compactMap { item in
+            let raw = results.compactMap { item -> SieloArtist? in
                 guard let id = item["id"] as? String,
                       let name = item["name"] as? String else { return nil }
                 let image = (item["image"] as? String)?
@@ -62,6 +61,7 @@ public actor InnerTubeClient {
                     .replacingOccurrences(of: "http://", with: "https://")
                 return SieloArtist(id: id, name: name, imageUrl: image, role: "Artist")
             }
+            return TrackMatchValidator.filterFakeAndDuplicateArtists(raw)
         } catch {
             return []
         }
