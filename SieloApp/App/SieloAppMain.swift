@@ -25,6 +25,8 @@ struct SieloAppMain: App {
                 .environmentObject(container)
                 .environmentObject(container.playerManager)
                 .environmentObject(container.userManager)
+                .environmentObject(container.listenTogetherManager)
+                .environmentObject(container.playlistsRepository)
                 .preferredColorScheme(.dark)
         }
     }

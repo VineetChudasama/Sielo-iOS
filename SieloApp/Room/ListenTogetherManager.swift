@@ -20,6 +20,7 @@ public final class ListenTogetherManager: ObservableObject {
 
     private var mqtt: CocoaMQTT?
     private var currentTopic: String?
+    private var brokerIndex: Int = 0
     private var hostHeartbeatTask: Task<Void, Never>?
     private var driftCheckTask: Task<Void, Never>?
     private var hostSequenceNumber: Int64 = 0
@@ -133,6 +134,74 @@ public final class ListenTogetherManager: ObservableObject {
         roomState = state
         playerManager.updateListenTogetherQueue(state.queue.map(\.track))
         publishEvent(RoomEvent(type: "queue_add", senderId: state.localUserId, senderName: state.localUserName, queue: [item]), qos: .qos1)
+        if state.isHost && state.currentTrack == nil {
+            playRoomTrack(track)
+        }
+    }
+
+    public func addPlaylistToRoom(_ tracks: [SieloTrack]) {
+        guard var state = roomState, !tracks.isEmpty else { return }
+        let items = tracks.map {
+            RoomQueueItem(id: UUID().uuidString, track: $0, addedBy: state.localUserName, addedAt: nowMs())
+        }
+        state.queue.append(contentsOf: items)
+        roomState = state
+        playerManager.updateListenTogetherQueue(state.queue.map(\.track))
+        publishEvent(RoomEvent(type: "queue_add_batch", senderId: state.localUserId, senderName: state.localUserName, queue: items), qos: .qos1)
+        if state.isHost && state.currentTrack == nil, let first = tracks.first {
+            playRoomTrack(first)
+        }
+    }
+
+    public func playRoomTrack(_ track: SieloTrack) {
+        guard var state = roomState else { return }
+        state.currentTrack = track
+        state.isPlaying = true
+        roomState = state
+        let q = state.queue.map(\.track)
+        playerManager.playListenTogether(track: track, queue: q.isEmpty ? [track] : q, seekToMs: 0, autoPlay: true)
+        if state.isHost {
+            hostSequenceNumber += 1
+            publishEvent(RoomEvent(
+                type: "playback",
+                senderId: state.localUserId,
+                senderName: state.localUserName,
+                sequenceNumber: hostSequenceNumber,
+                action: "PLAY",
+                positionMs: 0,
+                isPlaying: true,
+                track: track
+            ), qos: .qos1)
+        }
+    }
+
+    public func removeFromQueue(itemId: String) {
+        guard var state = roomState else { return }
+        state.queue.removeAll { $0.id == itemId }
+        roomState = state
+        playerManager.updateListenTogetherQueue(state.queue.map(\.track))
+        publishEvent(RoomEvent(type: "queue_reorder", senderId: state.localUserId, senderName: state.localUserName, queue: state.queue), qos: .qos1)
+    }
+
+    public func skipNext() {
+        guard let state = roomState, !state.queue.isEmpty else { return }
+        let tracks = state.queue.map(\.track)
+        if let cur = state.currentTrack, let idx = tracks.firstIndex(where: { $0.id == cur.id }), idx + 1 < tracks.count {
+            playRoomTrack(tracks[idx + 1])
+        } else if let first = tracks.first {
+            playRoomTrack(first)
+        }
+    }
+
+    public func rejoinPreviousRoom() {
+        guard let saved = pendingRejoinSession else { return }
+        _ = joinRoom(rawInput: saved.roomId, keyOverride: saved.roomKey, userName: saved.userName)
+        pendingRejoinSession = nil
+    }
+
+    public func dismissRejoinPrompt() {
+        pendingRejoinSession = nil
+        prefs.removeObject(forKey: "saved_room_session")
     }
 
     public func togglePlayPause() {
@@ -186,8 +255,9 @@ public final class ListenTogetherManager: ObservableObject {
         let clientId = "Sielo_iOS_\(UUID().uuidString.prefix(8))"
         let topic = "sielo/v3/rooms/\(roomId)"
         self.currentTopic = topic
+        let host = brokers[brokerIndex % brokers.count]
 
-        let client = CocoaMQTT(clientID: clientId, host: brokers[0], port: 1883)
+        let client = CocoaMQTT(clientID: clientId, host: host, port: 1883)
         client.keepAlive = 30
         client.cleanSession = true
         client.autoReconnect = true
@@ -214,6 +284,17 @@ public final class ListenTogetherManager: ObservableObject {
                         self.publishEvent(RoomEvent(type: "request_sync", senderId: s.localUserId, senderName: s.localUserName), qos: .qos1)
                         self.startGuestDriftMonitor()
                     }
+                }
+            }
+        }
+
+        client.didDisconnect = { [weak self] _, _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.roomState != nil else { return }
+                self.roomState?.connectionState = .reconnecting
+                self.brokerIndex += 1
+                if self.brokerIndex < self.brokers.count {
+                    self.connectMQTT(roomId: roomId, roomKey: roomKey)
                 }
             }
         }

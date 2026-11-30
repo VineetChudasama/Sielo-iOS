@@ -102,22 +102,108 @@ public actor ArtistMetadataResolver {
     }
 
     public func resolveArtistPhoto(artistName: String) async -> String? {
-        let key = artistName.lowercased()
+        let key = artistName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !key.isEmpty else { return nil }
         if let cached = photoCache[key] { return cached }
 
+        // 1. Deezer Artist Search (reject default blank hash)
         let encoded = artistName.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? artistName
-        if let url = URL(string: "https://api.deezer.com/search/artist?q=\(encoded)&limit=3"),
+        if let url = URL(string: "https://api.deezer.com/search/artist?q=\(encoded)&limit=5"),
            let (data, _) = try? await session.data(from: url),
            let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-           let list = json["data"] as? [[String: Any]],
-           let match = list.first(where: {
-               TrackMatchValidator.isStrictArtistMatch(($0["name"] as? String) ?? "", artistName)
-           }) ?? list.first,
-           let pic = (match["picture_xl"] as? String) ?? (match["picture_big"] as? String) {
-            photoCache[key] = pic
-            return pic
+           let list = json["data"] as? [[String: Any]] {
+            let match = list.first(where: {
+                TrackMatchValidator.isStrictArtistMatch(($0["name"] as? String) ?? "", artistName)
+            }) ?? list.first
+            if let pic = (match?["picture_xl"] as? String) ?? (match?["picture_big"] as? String),
+               !pic.isEmpty,
+               !pic.contains("d41d8cd98f00b204e9800998ecf8427e") {
+                photoCache[key] = pic
+                return pic
+            }
         }
+
+        // 2. Wikipedia REST Summary Image
+        for suffix in ["_(singer)", "_(musician)", "_(band)", ""] {
+            let slug = (artistName.replacingOccurrences(of: " ", with: "_") + suffix)
+                .addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? artistName
+            if let wikiUrl = URL(string: "https://en.wikipedia.org/api/rest_v1/page/summary/\(slug)"),
+               let (data, resp) = try? await session.data(from: wikiUrl),
+               let http = resp as? HTTPURLResponse, http.statusCode == 200,
+               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                let extract = (json["extract"] as? String ?? "").lowercased()
+                let isMusicPerson = extract.contains("singer") || extract.contains("musician") || extract.contains("rapper")
+                    || extract.contains("band") || extract.contains("composer") || extract.contains("artist")
+                if isMusicPerson,
+                   let img = ((json["originalimage"] as? [String: Any])?["source"] as? String)
+                    ?? ((json["thumbnail"] as? [String: Any])?["source"] as? String),
+                   !img.isEmpty {
+                    photoCache[key] = img
+                    return img
+                }
+            }
+        }
+
+        // 3. JioSaavn Artist Search (prefer /artists/ portraits)
+        if let saavnUrl = URL(string: "https://www.jiosaavn.com/api.php?__call=search.getArtistResults&q=\(encoded)&api_version=4&_format=json&_marker=0&n=5"),
+           let (data, _) = try? await session.data(from: saavnUrl),
+           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let results = json["results"] as? [[String: Any]] {
+            let match = results.first(where: {
+                TrackMatchValidator.isStrictArtistMatch(($0["name"] as? String) ?? "", artistName)
+            }) ?? results.first
+            if let rawImg = match?["image"] as? String, !rawImg.isEmpty, !rawImg.contains("default") {
+                let pic = rawImg
+                    .replacingOccurrences(of: "150x150", with: "500x500")
+                    .replacingOccurrences(of: "50x50", with: "500x500")
+                    .replacingOccurrences(of: "http://", with: "https://")
+                photoCache[key] = pic
+                return pic
+            }
+        }
+
+        // 4. YouTube Music (WEB_REMIX) Artist Search fallback
+        if let ytPic = await fetchYouTubeMusicArtistImage(artistName: artistName) {
+            photoCache[key] = ytPic
+            return ytPic
+        }
+
         return nil
+    }
+
+    private func fetchYouTubeMusicArtistImage(artistName: String) async -> String? {
+        guard let url = URL(string: "https://music.youtube.com/youtubei/v1/search?prettyPrint=false") else { return nil }
+        let body: [String: Any] = [
+            "context": ["client": ["clientName": "WEB_REMIX", "clientVersion": "1.20241120.01.00", "hl": "en", "gl": "IN"]],
+            "query": artistName,
+            "params": "EgWKAQIgAWoKEAMQBBAJEAoQBQ=="
+        ]
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue(StreamClientUtils.userAgentWeb, forHTTPHeaderField: "User-Agent")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+
+        guard let (data, _) = try? await session.data(for: req),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+
+        var foundUrl: String?
+        func walk(_ node: Any) {
+            guard foundUrl == nil else { return }
+            if let dict = node as? [String: Any] {
+                if let r = dict["musicResponsiveListItemRenderer"] as? [String: Any],
+                   let thumb = (((r["thumbnail"] as? [String: Any])?["musicThumbnailRenderer"] as? [String: Any])?["thumbnail"] as? [String: Any])?["thumbnails"] as? [[String: Any]],
+                   let urlStr = thumb.last?["url"] as? String {
+                    foundUrl = urlStr.replacingOccurrences(of: "=w\\d+-h\\d+[^\"&]*", with: "=w544-h544-l90-rj", options: .regularExpression)
+                    return
+                }
+                for v in dict.values { walk(v) }
+            } else if let arr = node as? [Any] {
+                for item in arr { walk(item) }
+            }
+        }
+        walk(json)
+        return foundUrl
     }
 }
 

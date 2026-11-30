@@ -1,76 +1,161 @@
 import SwiftUI
+import AVFoundation
 import SieloCoreModels
 import SieloCoreNetwork
 
-/// Mirrors ListenTogetherScreen.kt:
-/// Lobby (Create Room, Join via Code/Link, QR Modal) & ActiveRoom (PlayerCard, LiveChat, CollaborativeQueue).
+/// Mirrors Android ListenTogetherScreen.kt:
+/// Lobby (Create Room, Join via Code/Link, Scan QR, Feature Cards) &
+/// Active Room (Top Bar w/ Copy & QR, RoomPlayerCard, Participants, LiveChat w/ Swipe-to-Reply, Collaborative Queue).
 public struct ListenTogetherScreen: View {
     @EnvironmentObject private var container: SieloContainer
+    @EnvironmentObject private var manager: ListenTogetherManager
     @ObservedObject var router: SieloRouter
 
     @State private var roomCodeInput: String = ""
     @State private var chatInput: String = ""
+    @State private var replyTarget: RoomChatMessage?
     @State private var selectedRoomTab: Int = 0 // 0 = Chat, 1 = Queue
     @State private var showQRModal: Bool = false
+    @State private var showQRScanner: Bool = false
     @State private var showAddTrackSheet: Bool = false
+    @State private var showAddPlaylistSheet: Bool = false
     @State private var roomSearchQuery: String = ""
     @State private var roomSearchResults: [SieloTrack] = []
+    @State private var copiedFeedback: Bool = false
 
     public init(router: SieloRouter) {
         self.router = router
     }
 
     public var body: some View {
-        let manager = container.listenTogetherManager
         Group {
             if let active = manager.roomState {
-                activeRoomView(active, manager: manager)
+                activeRoomView(active)
                     .onAppear { router.isInsideRoomScreen = true }
                     .onDisappear { router.isInsideRoomScreen = false }
             } else {
-                lobbyView(manager: manager)
+                lobbyView
                     .onAppear { router.isInsideRoomScreen = false }
             }
         }
         .background(SieloColors.obsidianBlack.ignoresSafeArea())
     }
 
-    private func lobbyView(manager: ListenTogetherManager) -> some View {
+    // MARK: - Lobby View
+
+    private var lobbyView: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                Text("Echo • Listen Together")
-                    .font(SieloTypography.headlineLarge)
-                    .foregroundColor(SieloColors.cream)
-
-                Text("End-to-end encrypted (AES-256-GCM) rooms with sub-150ms drift compensation across Android & iOS.")
-                    .font(SieloTypography.bodyMedium)
-                    .foregroundColor(SieloColors.textSecondary)
-
-                Button {
-                    let name = container.userManager.currentUser?.name ?? "Host"
-                    manager.createRoom(userName: name)
-                } label: {
-                    HStack {
-                        Image(systemName: "dot.radiowaves.left.and.right")
-                        Text("Create Encrypted Room")
-                            .font(SieloTypography.titleSmall)
+            VStack(alignment: .leading, spacing: 22) {
+                // Header
+                HStack {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Echo")
+                            .font(SieloFont.sora(size: 30, weight: .bold))
+                            .foregroundColor(SieloColors.cream)
+                        Text("Listen Together in Real Time")
+                            .font(SieloTypography.bodyMedium)
+                            .foregroundColor(SieloColors.textSecondary)
                     }
-                    .foregroundColor(SieloColors.obsidianBlack)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
-                    .background(SieloColors.sand)
-                    .clipShape(RoundedRectangle(cornerRadius: 16))
+                    Spacer()
+                    HStack(spacing: 6) {
+                        Image(systemName: "lock.shield.fill")
+                            .font(.caption)
+                        Text("E2EE")
+                            .font(SieloTypography.labelSmall)
+                    }
+                    .foregroundColor(SieloColors.sageGreen)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(SieloColors.oxfordBlue)
+                    .clipShape(Capsule())
+                    .overlay(Capsule().stroke(SieloColors.sageGreen.opacity(0.4), lineWidth: 1))
                 }
 
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Join via Room Code or Invite Link")
-                        .font(SieloTypography.titleSmall)
-                        .foregroundColor(SieloColors.cream)
-                    HStack {
-                        TextField("e.g. A1B2C3 or sielo.site/listen/...", text: $roomCodeInput)
+                // Pending Rejoin Session
+                if let saved = manager.pendingRejoinSession {
+                    HStack(spacing: 12) {
+                        Image(systemName: "arrow.uturn.left.circle.fill")
+                            .font(.title2)
+                            .foregroundColor(SieloColors.sand)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Rejoin Room \(saved.roomId)?")
+                                .font(SieloTypography.titleSmall)
+                                .foregroundColor(SieloColors.cream)
+                            Text("Your previous session is still active")
+                                .font(SieloTypography.bodySmall)
+                                .foregroundColor(SieloColors.textSecondary)
+                        }
+                        Spacer()
+                        Button("Rejoin") { manager.rejoinPreviousRoom() }
+                            .font(SieloTypography.labelMedium)
+                            .foregroundColor(SieloColors.obsidianBlack)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(SieloColors.sand)
+                            .clipShape(Capsule())
+                        Button { manager.dismissRejoinPrompt() } label: {
+                            Image(systemName: "xmark").foregroundColor(SieloColors.textSecondary)
+                        }
+                    }
+                    .padding(14)
+                    .background(SieloColors.oxfordBlue)
+                    .clipShape(RoundedRectangle(cornerRadius: 16))
+                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(SieloColors.sand.opacity(0.4), lineWidth: 1))
+                }
+
+                // Create Room Hero Card
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "dot.radiowaves.left.and.right")
+                            .font(.title2)
+                            .foregroundColor(SieloColors.sand)
+                        Text("Host a Listening Room")
+                            .font(SieloTypography.headlineSmall)
                             .foregroundColor(SieloColors.cream)
+                    }
+                    Text("Start a zero-knowledge AES-256-GCM encrypted room and invite friends via 6-character code, link, or QR.")
+                        .font(SieloTypography.bodySmall)
+                        .foregroundColor(SieloColors.textSecondary)
+
+                    Button {
+                        let name = container.userManager.currentUser?.name ?? "Host"
+                        manager.createRoom(userName: name)
+                    } label: {
+                        HStack {
+                            Image(systemName: "plus.circle.fill")
+                            Text("Create Room")
+                                .font(SieloTypography.titleSmall)
+                        }
+                        .foregroundColor(SieloColors.obsidianBlack)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(SieloColors.sand)
+                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                    }
+                }
+                .padding(18)
+                .background(
+                    LinearGradient(
+                        colors: [SieloColors.oxfordBlue, SieloColors.surfaceElevated],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+                .clipShape(RoundedRectangle(cornerRadius: 20))
+                .overlay(RoundedRectangle(cornerRadius: 20).stroke(SieloColors.borderGlass, lineWidth: 1))
+
+                // Join Room Card
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Join a Room")
+                        .font(SieloTypography.titleMedium)
+                        .foregroundColor(SieloColors.cream)
+
+                    HStack(spacing: 10) {
+                        TextField("Code (e.g. A1B2C3) or link", text: $roomCodeInput)
+                            .foregroundColor(SieloColors.cream)
+                            .textInputAutocapitalization(.characters)
                             .padding(12)
-                            .background(SieloColors.surfaceElevated)
+                            .background(SieloColors.obsidianBlack.opacity(0.6))
                             .clipShape(RoundedRectangle(cornerRadius: 12))
 
                         Button("Join") {
@@ -84,45 +169,116 @@ public struct ListenTogetherScreen: View {
                         .background(SieloColors.sand)
                         .clipShape(RoundedRectangle(cornerRadius: 12))
                     }
+
+                    Button {
+                        showQRScanner = true
+                    } label: {
+                        HStack {
+                            Image(systemName: "qrcode.viewfinder")
+                            Text("Scan Room QR Code")
+                                .font(SieloTypography.labelLarge)
+                        }
+                        .foregroundColor(SieloColors.sand)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 11)
+                        .background(SieloColors.obsidianBlack.opacity(0.5))
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(SieloColors.slateBlue.opacity(0.5), lineWidth: 1))
+                    }
                 }
-                .padding(16)
+                .padding(18)
                 .background(SieloColors.oxfordBlue)
-                .clipShape(RoundedRectangle(cornerRadius: 18))
+                .clipShape(RoundedRectangle(cornerRadius: 20))
+                .overlay(RoundedRectangle(cornerRadius: 20).stroke(SieloColors.borderGlass, lineWidth: 1))
+
+                // Feature Cards
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                    featureCard(icon: "bolt.horizontal.fill", title: "Sub-150ms Sync", desc: "Continuous clock drift compensation")
+                    featureCard(icon: "lock.fill", title: "AES-256-GCM", desc: "End-to-end encrypted chat & queue")
+                    featureCard(icon: "music.note.list", title: "Co-Queueing", desc: "Build the room playlist together")
+                    featureCard(icon: "iphone.and.arrow.forward", title: "Cross-Platform", desc: "Sync seamlessly iOS ↔ Android")
+                }
             }
-            .padding(16)
-            .padding(.bottom, 140)
+            .padding(18)
+            .padding(.bottom, 150)
+        }
+        .sheet(isPresented: $showQRScanner) {
+            QRScannerSheet { scanned in
+                showQRScanner = false
+                let name = container.userManager.currentUser?.name ?? "Listener"
+                _ = manager.joinRoom(rawInput: scanned, userName: name)
+            }
         }
     }
 
-    private func activeRoomView(_ room: ActiveRoomState, manager: ListenTogetherManager) -> some View {
+    private func featureCard(icon: String, title: String, desc: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Image(systemName: icon)
+                .foregroundColor(SieloColors.sand)
+                .font(.title3)
+            Text(title)
+                .font(SieloTypography.titleSmall)
+                .foregroundColor(SieloColors.cream)
+            Text(desc)
+                .font(SieloTypography.bodySmall)
+                .foregroundColor(SieloColors.textSecondary)
+                .lineLimit(2)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(SieloColors.oxfordBlue)
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(SieloColors.borderGlass, lineWidth: 1))
+    }
+
+    // MARK: - Active Room View
+
+    private func activeRoomView(_ room: ActiveRoomState) -> some View {
         VStack(spacing: 12) {
             // Top Bar
-            HStack {
+            HStack(spacing: 10) {
                 Button {
                     manager.leaveRoom(intentional: true)
                 } label: {
-                    Image(systemName: "xmark")
+                    Image(systemName: "rectangle.portrait.and.arrow.right")
                         .foregroundColor(SieloColors.cream)
-                        .padding(8)
+                        .padding(9)
                         .background(SieloColors.oxfordBlue)
                         .clipShape(Circle())
                 }
 
-                VStack(alignment: .leading) {
-                    Text("Room \(room.roomId)")
-                        .font(SieloTypography.titleMedium)
-                        .foregroundColor(SieloColors.cream)
-                    Text("\(room.participants.count) listening • \(room.connectionState.rawValue)")
-                        .font(SieloTypography.labelSmall)
-                        .foregroundColor(SieloColors.sageGreen)
+                Button {
+                    UIPasteboard.general.string = room.roomId
+                    copiedFeedback = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copiedFeedback = false }
+                } label: {
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(room.connectionState == .connected ? SieloColors.sageGreen : SieloColors.sand)
+                            .frame(width: 8, height: 8)
+                        Text("Room \(room.roomId)")
+                            .font(SieloTypography.titleSmall)
+                            .foregroundColor(SieloColors.cream)
+                        Image(systemName: copiedFeedback ? "checkmark" : "doc.on.doc")
+                            .font(.caption)
+                            .foregroundColor(SieloColors.sand)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .background(SieloColors.oxfordBlue)
+                    .clipShape(Capsule())
                 }
 
                 Spacer()
 
+                Text("\(room.participants.count) in room")
+                    .font(SieloTypography.labelSmall)
+                    .foregroundColor(SieloColors.textSecondary)
+
                 Button { showQRModal = true } label: {
                     Image(systemName: "qrcode")
                         .foregroundColor(SieloColors.sand)
-                        .padding(8)
+                        .padding(9)
                         .background(SieloColors.oxfordBlue)
                         .clipShape(Circle())
                 }
@@ -132,28 +288,70 @@ public struct ListenTogetherScreen: View {
 
             // Room Player Card
             HStack(spacing: 12) {
+                if let track = room.currentTrack {
+                    TrackArtworkView(title: track.title, artist: track.artist, urlString: track.thumbnailUrl, size: 54, cornerRadius: 10)
+                } else {
+                    RoundedRectangle(cornerRadius: 10)
+                        .fill(SieloColors.surfaceElevated)
+                        .frame(width: 54, height: 54)
+                        .overlay(Image(systemName: "music.note").foregroundColor(SieloColors.sand))
+                }
+
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(room.currentTrack?.title ?? "No track playing")
+                    Text(room.currentTrack?.title ?? "Waiting for tracks")
                         .font(SieloTypography.titleSmall)
                         .foregroundColor(SieloColors.cream)
                         .lineLimit(1)
-                    Text(room.currentTrack?.artist ?? "Add a song to the room queue")
+                    Text(room.currentTrack?.artist ?? "Add songs to play together")
                         .font(SieloTypography.bodySmall)
                         .foregroundColor(SieloColors.textSecondary)
                         .lineLimit(1)
                 }
+
                 Spacer()
+
                 Button { manager.togglePlayPause() } label: {
                     Image(systemName: room.isPlaying ? "pause.circle.fill" : "play.circle.fill")
                         .font(.system(size: 36))
                         .foregroundColor(SieloColors.sand)
                 }
+
+                Button { manager.skipNext() } label: {
+                    Image(systemName: "forward.end.fill")
+                        .font(.title3)
+                        .foregroundColor(SieloColors.cream)
+                }
             }
             .padding(14)
             .background(SieloColors.oxfordBlue)
-            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .clipShape(RoundedRectangle(cornerRadius: 18))
+            .overlay(RoundedRectangle(cornerRadius: 18).stroke(SieloColors.borderGlass, lineWidth: 1))
             .padding(.horizontal, 16)
 
+            // Participants Strip
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(room.participants) { p in
+                        HStack(spacing: 5) {
+                            if p.isHost {
+                                Image(systemName: "crown.fill")
+                                    .font(.caption2)
+                                    .foregroundColor(SieloColors.sand)
+                            }
+                            Text(p.name)
+                                .font(SieloTypography.labelSmall)
+                                .foregroundColor(SieloColors.cream)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(SieloColors.oxfordBlue)
+                        .clipShape(Capsule())
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+
+            // Segmented Tabs: Live Chat | Collaborative Queue
             Picker("Room View", selection: $selectedRoomTab) {
                 Text("Live Chat").tag(0)
                 Text("Queue (\(room.queue.count))").tag(1)
@@ -162,61 +360,13 @@ public struct ListenTogetherScreen: View {
             .padding(.horizontal, 16)
 
             if selectedRoomTab == 0 {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 8) {
-                        ForEach(room.messages) { msg in
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(msg.senderName)
-                                    .font(SieloTypography.labelSmall)
-                                    .foregroundColor(SieloColors.sand)
-                                Text(msg.text)
-                                    .font(SieloTypography.bodyMedium)
-                                    .foregroundColor(SieloColors.cream)
-                            }
-                            .padding(10)
-                            .background(SieloColors.oxfordBlue)
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                }
-
-                HStack {
-                    TextField("Message room...", text: $chatInput)
-                        .foregroundColor(SieloColors.cream)
-                        .padding(10)
-                        .background(SieloColors.oxfordBlue)
-                        .clipShape(RoundedRectangle(cornerRadius: 14))
-                    Button("Send") {
-                        manager.sendChatMessage(chatInput)
-                        chatInput = ""
-                    }
-                    .foregroundColor(SieloColors.sand)
-                }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 12)
+                liveChatView(room)
             } else {
-                VStack {
-                    Button("+ Add Track to Room") {
-                        showAddTrackSheet = true
-                    }
-                    .font(SieloTypography.titleSmall)
-                    .foregroundColor(SieloColors.sand)
-                    .padding(.vertical, 6)
-
-                    List(room.queue) { item in
-                        VStack(alignment: .leading) {
-                            Text(item.track.title).foregroundColor(SieloColors.cream)
-                            Text("Added by \(item.addedBy)").font(.caption).foregroundColor(SieloColors.textSecondary)
-                        }
-                        .listRowBackground(SieloColors.oxfordBlue)
-                    }
-                    .scrollContentBackground(.hidden)
-                }
+                collaborativeQueueView(room)
             }
         }
         .sheet(isPresented: $showQRModal) {
-            VStack(spacing: 16) {
+            VStack(spacing: 18) {
                 Text("Invite to Room \(room.roomId)")
                     .font(SieloTypography.headlineMedium)
                     .foregroundColor(SieloColors.cream)
@@ -228,8 +378,13 @@ public struct ListenTogetherScreen: View {
                         .clipShape(RoundedRectangle(cornerRadius: 16))
                 }
                 ShareLink(item: room.inviteURL) {
-                    Label("Share Invite Link", systemImage: "square.and.arrow.up")
-                        .foregroundColor(SieloColors.sand)
+                    Label("Share Encrypted Invite", systemImage: "square.and.arrow.up")
+                        .font(SieloTypography.titleSmall)
+                        .foregroundColor(SieloColors.obsidianBlack)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 12)
+                        .background(SieloColors.sand)
+                        .clipShape(Capsule())
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -238,8 +393,9 @@ public struct ListenTogetherScreen: View {
         .sheet(isPresented: $showAddTrackSheet) {
             NavigationStack {
                 VStack {
-                    TextField("Search song...", text: $roomSearchQuery)
-                        .padding(10)
+                    TextField("Search song to add...", text: $roomSearchQuery)
+                        .foregroundColor(SieloColors.cream)
+                        .padding(12)
                         .background(SieloColors.oxfordBlue)
                         .clipShape(RoundedRectangle(cornerRadius: 12))
                         .padding()
@@ -252,10 +408,11 @@ public struct ListenTogetherScreen: View {
                         Button {
                             manager.addToQueue(track)
                         } label: {
-                            HStack {
+                            HStack(spacing: 12) {
+                                TrackArtworkView(title: track.title, artist: track.artist, urlString: track.thumbnailUrl, size: 46, cornerRadius: 8)
                                 VStack(alignment: .leading) {
-                                    Text(track.title).foregroundColor(SieloColors.cream)
-                                    Text(track.artist).font(.caption).foregroundColor(SieloColors.textSecondary)
+                                    Text(track.title).foregroundColor(SieloColors.cream).lineLimit(1)
+                                    Text(track.artist).font(.caption).foregroundColor(SieloColors.textSecondary).lineLimit(1)
                                 }
                                 Spacer()
                                 Image(systemName: "plus.circle.fill").foregroundColor(SieloColors.sand)
@@ -266,13 +423,223 @@ public struct ListenTogetherScreen: View {
                     .scrollContentBackground(.hidden)
                 }
                 .background(SieloColors.obsidianBlack)
-                .navigationTitle("Add to Room")
+                .navigationTitle("Add Track to Room")
                 .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button("Done") { showAddTrackSheet = false }
-                    }
+                    ToolbarItem(placement: .topBarTrailing) { Button("Done") { showAddTrackSheet = false } }
                 }
             }
         }
+        .sheet(isPresented: $showAddPlaylistSheet) {
+            NavigationStack {
+                List(container.playlistsRepository.playlists) { pl in
+                    Button {
+                        manager.addPlaylistToRoom(pl.tracks)
+                        showAddPlaylistSheet = false
+                    } label: {
+                        VStack(alignment: .leading) {
+                            Text(pl.title).foregroundColor(SieloColors.cream)
+                            Text("\(pl.tracks.count) tracks").font(.caption).foregroundColor(SieloColors.textSecondary)
+                        }
+                    }
+                    .listRowBackground(SieloColors.oxfordBlue)
+                }
+                .scrollContentBackground(.hidden)
+                .background(SieloColors.obsidianBlack)
+                .navigationTitle("Add Playlist to Room")
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) { Button("Done") { showAddPlaylistSheet = false } }
+                }
+            }
+        }
+    }
+
+    private func liveChatView(_ room: ActiveRoomState) -> some View {
+        VStack(spacing: 8) {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 10) {
+                    ForEach(room.messages) { msg in
+                        let isMine = msg.senderId == room.localUserId
+                        HStack {
+                            if isMine { Spacer(minLength: 40) }
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(msg.isHost ? "\(msg.senderName) • Host" : msg.senderName)
+                                    .font(SieloTypography.labelSmall)
+                                    .foregroundColor(SieloColors.sand)
+                                if let rText = msg.replyToText, let rSender = msg.replyToSender {
+                                    Text("Replying to \(rSender): \(rText)")
+                                        .font(.caption2)
+                                        .foregroundColor(SieloColors.textSecondary)
+                                        .lineLimit(1)
+                                        .padding(6)
+                                        .background(SieloColors.obsidianBlack.opacity(0.4))
+                                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                                }
+                                Text(msg.text)
+                                    .font(SieloTypography.bodyMedium)
+                                    .foregroundColor(SieloColors.cream)
+                            }
+                            .padding(10)
+                            .background(isMine ? SieloColors.slateBlue.opacity(0.45) : SieloColors.oxfordBlue)
+                            .clipShape(RoundedRectangle(cornerRadius: 14))
+                            .contextMenu {
+                                Button { replyTarget = msg } label: { Label("Reply", systemImage: "arrowshape.turn.up.left") }
+                            }
+                            if !isMine { Spacer(minLength: 40) }
+                        }
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+
+            if let reply = replyTarget {
+                HStack {
+                    Text("Replying to \(reply.senderName): \(reply.text)")
+                        .font(SieloTypography.labelSmall)
+                        .foregroundColor(SieloColors.sand)
+                        .lineLimit(1)
+                    Spacer()
+                    Button { replyTarget = nil } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundColor(SieloColors.textSecondary)
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+
+            HStack(spacing: 8) {
+                TextField("Encrypted message...", text: $chatInput)
+                    .foregroundColor(SieloColors.cream)
+                    .padding(11)
+                    .background(SieloColors.oxfordBlue)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                Button {
+                    manager.sendChatMessage(chatInput, replyTo: replyTarget)
+                    chatInput = ""
+                    replyTarget = nil
+                } label: {
+                    Image(systemName: "paperplane.fill")
+                        .foregroundColor(SieloColors.obsidianBlack)
+                        .padding(11)
+                        .background(SieloColors.sand)
+                        .clipShape(Circle())
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 12)
+        }
+    }
+
+    private func collaborativeQueueView(_ room: ActiveRoomState) -> some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 12) {
+                Button { showAddTrackSheet = true } label: {
+                    Label("Add Track", systemImage: "plus.circle.fill")
+                        .font(SieloTypography.labelMedium)
+                        .foregroundColor(SieloColors.obsidianBlack)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(SieloColors.sand)
+                        .clipShape(Capsule())
+                }
+                Button { showAddPlaylistSheet = true } label: {
+                    Label("Add Playlist", systemImage: "music.note.list")
+                        .font(SieloTypography.labelMedium)
+                        .foregroundColor(SieloColors.cream)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(SieloColors.oxfordBlue)
+                        .clipShape(Capsule())
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 16)
+
+            List {
+                ForEach(room.queue) { item in
+                    Button {
+                        if room.isHost {
+                            manager.playRoomTrack(item.track)
+                        }
+                    } label: {
+                        HStack(spacing: 12) {
+                            TrackArtworkView(title: item.track.title, artist: item.track.artist, urlString: item.track.thumbnailUrl, size: 46, cornerRadius: 8)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(item.track.title).font(SieloTypography.titleSmall).foregroundColor(SieloColors.cream).lineLimit(1)
+                                Text("\(item.track.artist) • Added by \(item.addedBy)")
+                                    .font(SieloTypography.bodySmall).foregroundColor(SieloColors.textSecondary).lineLimit(1)
+                            }
+                            Spacer()
+                        }
+                    }
+                    .listRowBackground(SieloColors.oxfordBlue)
+                    .swipeActions(edge: .trailing) {
+                        Button(role: .destructive) {
+                            manager.removeFromQueue(itemId: item.id)
+                        } label: {
+                            Label("Remove", systemImage: "trash")
+                        }
+                    }
+                }
+            }
+            .scrollContentBackground(.hidden)
+        }
+    }
+}
+
+// MARK: - Camera QR Scanner Sheet
+
+private struct QRScannerSheet: UIViewControllerRepresentable {
+    let onScanned: (String) -> Void
+
+    func makeUIViewController(context: Context) -> QRScannerViewController {
+        let vc = QRScannerViewController()
+        vc.onScanned = onScanned
+        return vc
+    }
+
+    func updateUIViewController(_ uiViewController: QRScannerViewController, context: Context) {}
+}
+
+private final class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
+    var onScanned: ((String) -> Void)?
+    private let session = AVCaptureSession()
+    private var hasScanned = false
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .black
+        guard let device = AVCaptureDevice.default(for: .video),
+              let input = try? AVCaptureDeviceInput(device: device),
+              session.canAddInput(input) else { return }
+        session.addInput(input)
+
+        let output = AVCaptureMetadataOutput()
+        if session.canAddOutput(output) {
+            session.addOutput(output)
+            output.setMetadataObjectsDelegate(self, queue: .main)
+            output.metadataObjectTypes = [.qr]
+        }
+
+        let preview = AVCaptureVideoPreviewLayer(session: session)
+        preview.frame = view.bounds
+        preview.videoGravity = .resizeAspectFill
+        view.layer.addSublayer(preview)
+
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            self?.session.startRunning()
+        }
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        if session.isRunning { session.stopRunning() }
+    }
+
+    func metadataOutput(_ output: AVCaptureMetadataOutput, didOutput metadataObjects: [AVMetadataObject], from connection: AVCaptureConnection) {
+        guard !hasScanned,
+              let obj = metadataObjects.first as? AVMetadataMachineReadableCodeObject,
+              let val = obj.stringValue else { return }
+        hasScanned = true
+        session.stopRunning()
+        onScanned?(val)
     }
 }

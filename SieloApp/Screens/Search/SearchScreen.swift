@@ -340,9 +340,17 @@ public struct ArtistAvatarView: View {
         Group {
             if let activeUrl {
                 AsyncImage(url: activeUrl) { phase in
-                    if case .success(let img) = phase {
+                    switch phase {
+                    case .success(let img):
                         img.resizable().scaledToFill()
-                    } else {
+                    case .failure:
+                        fallbackCircle
+                            .task {
+                                if resolvedUrl == nil {
+                                    resolvedUrl = await ArtistMetadataResolver.shared.resolveArtistPhoto(artistName: name)
+                                }
+                            }
+                    default:
                         fallbackCircle
                     }
                 }
@@ -354,7 +362,7 @@ public struct ArtistAvatarView: View {
         .clipShape(Circle())
         .overlay(Circle().stroke(SieloColors.borderGlass, lineWidth: 1))
         .task(id: name) {
-            if imageUrl == nil || imageUrl?.isEmpty == true {
+            if imageUrl == nil || imageUrl?.isEmpty == true || imageUrl?.contains("default") == true {
                 resolvedUrl = await ArtistMetadataResolver.shared.resolveArtistPhoto(artistName: name)
             }
         }

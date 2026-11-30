@@ -4,17 +4,21 @@ import SieloCoreNetwork
 import SieloCoreAudio
 import SieloCoreDatabase
 
-/// Mirrors HomeScreen.kt + HomeViewModel.kt:
-/// Sielo Macondo header, Search shortcut, Offline Vault card, Keep Listening, Songs for You,
-/// Similar Artists, Curated Mixes & Import, Rediscover Favorites, and 10 Trending Genres.
+/// Mirrors Android HomeScreen.kt layout & typography:
+/// Top bar -> Offline Vault -> Keep listening (HStack) -> CURATED FOR YOU / Songs for you (HStack) ->
+/// Similar to [TopArtist] (Circular avatars) -> Your playlists / Curated For You (Import + Liked + Playlists) ->
+/// Rediscover Your Favorites (HStack) -> Trending Music Genres (2-col gradient grid).
 public struct HomeScreen: View {
     @EnvironmentObject private var container: SieloContainer
+    @EnvironmentObject private var playlistsRepo: UserPlaylistsRepository
     @ObservedObject var router: SieloRouter
 
     @State private var keepListening: [SieloTrack] = []
     @State private var songsForYou: [SieloTrack] = []
     @State private var rediscoverFavorites: [SieloTrack] = []
     @State private var similarArtists: [SieloArtist] = []
+    @State private var topArtistName: String = "Arijit Singh"
+    @State private var likedCount: Int = 0
     @State private var selectedActionTrack: SieloTrack?
     @State private var showUpdateAlert = false
     @State private var isLoading = false
@@ -32,13 +36,16 @@ public struct HomeScreen: View {
 
     public var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                // Header
+            LazyVStack(alignment: .leading, spacing: 26) {
+                // Top Bar
                 HStack {
                     Text("Sielo")
-                        .font(SieloFont.macondo(size: 34))
+                        .font(SieloFont.macondo(size: 32))
                         .foregroundColor(SieloColors.cream)
+                        .tracking(1)
+
                     Spacer()
+
                     if let newVer = updateManager.availableVersion {
                         Button {
                             showUpdateAlert = true
@@ -55,32 +62,36 @@ public struct HomeScreen: View {
                             .clipShape(Capsule())
                         }
                     }
+
                     Button {
                         router.selectTab(.search)
                     } label: {
                         Image(systemName: "magnifyingglass")
-                            .font(.system(size: 19, weight: .semibold))
+                            .font(.system(size: 20, weight: .semibold))
                             .foregroundColor(SieloColors.cream)
-                            .padding(10)
-                            .background(SieloColors.oxfordBlue)
-                            .clipShape(Circle())
+                            .padding(8)
                     }
                 }
 
-                // Offline Vault Card
+                // Offline Vault Card (when offline or has cached songs)
                 if !NetworkHelper.shared.isOnline || !OfflineCacheManager.shared.getCachedTracks().isEmpty {
                     Button {
                         router.push(.playlistDetail(id: UserPlaylist.downloadedCacheId, title: "Downloaded Cache"))
                     } label: {
                         HStack(spacing: 14) {
-                            Image(systemName: "arrow.down.circle.fill")
-                                .font(.system(size: 28))
-                                .foregroundColor(SieloColors.sand)
+                            ZStack {
+                                RoundedRectangle(cornerRadius: 12)
+                                    .fill(SieloColors.sand.opacity(0.18))
+                                    .frame(width: 48, height: 48)
+                                Image(systemName: "arrow.down.circle.fill")
+                                    .font(.title2)
+                                    .foregroundColor(SieloColors.sand)
+                            }
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Downloaded Cache")
                                     .font(SieloTypography.titleMedium)
                                     .foregroundColor(SieloColors.cream)
-                                Text("\(OfflineCacheManager.shared.getCachedTracks().count) tracks ready offline")
+                                Text("Offline Vault • \(OfflineCacheManager.shared.getCachedTracks().count) songs ready")
                                     .font(SieloTypography.bodySmall)
                                     .foregroundColor(SieloColors.textSecondary)
                             }
@@ -96,70 +107,171 @@ public struct HomeScreen: View {
                     .buttonStyle(.plain)
                 }
 
-                // Keep Listening
+                // Section 1: Keep listening (Horizontal cards)
                 if !keepListening.isEmpty {
-                    sectionHeader("Keep listening")
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 14) {
-                            ForEach(keepListening) { track in
-                                trackCard(track, queue: keepListening)
-                            }
-                        }
-                    }
-                }
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Keep listening")
+                            .font(SieloFont.sora(size: 22, weight: .bold))
+                            .foregroundColor(SieloColors.sand)
 
-                // Songs for You
-                if !songsForYou.isEmpty {
-                    sectionHeader("Songs for you")
-                    VStack(spacing: 10) {
-                        ForEach(songsForYou.prefix(10)) { track in
-                            trackRow(track, queue: songsForYou)
-                        }
-                    }
-                }
-
-                // Similar Artists
-                if !similarArtists.isEmpty {
-                    sectionHeader("Artists you might like")
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 16) {
-                            ForEach(similarArtists) { artist in
-                                Button {
-                                    router.push(.artistProfile(artist))
-                                } label: {
-                                    VStack(spacing: 8) {
-                                        ArtistAvatarView(name: artist.name, imageUrl: artist.imageUrl, size: 86)
-                                        Text(artist.name)
-                                            .font(SieloTypography.labelMedium)
-                                            .foregroundColor(SieloColors.cream)
-                                            .lineLimit(1)
-                                    }
-                                    .frame(width: 90)
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            LazyHStack(spacing: 14) {
+                                ForEach(keepListening) { track in
+                                    keepListeningCard(track)
                                 }
-                                .buttonStyle(.plain)
                             }
                         }
                     }
                 }
 
-                // Your Playlists Carousel
-                if !container.playlistsRepository.playlists.isEmpty {
-                    sectionHeader("Your playlists")
+                // Section 2: CURATED FOR YOU / Songs for you (Horizontal cards matching Android)
+                if !songsForYou.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("CURATED FOR YOU")
+                            .font(SieloFont.urbanist(size: 12, weight: .bold))
+                            .foregroundColor(SieloColors.sageGreen)
+                            .tracking(1)
+                        Text("Songs for you")
+                            .font(SieloFont.sora(size: 22, weight: .bold))
+                            .foregroundColor(SieloColors.sand)
+
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            LazyHStack(spacing: 14) {
+                                ForEach(songsForYou) { track in
+                                    keepListeningCard(track)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Section 3: Similar to [Artist]
+                if !similarArtists.isEmpty {
+                    VStack(alignment: .leading, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Similar to")
+                                .font(SieloFont.urbanist(size: 13, weight: .medium))
+                                .foregroundColor(SieloColors.textSecondary)
+                            Text(topArtistName)
+                                .font(SieloFont.sora(size: 22, weight: .bold))
+                                .foregroundColor(SieloColors.sand)
+                        }
+
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            LazyHStack(spacing: 18) {
+                                ForEach(similarArtists) { artist in
+                                    Button {
+                                        router.push(.artistProfile(artist))
+                                    } label: {
+                                        VStack(spacing: 8) {
+                                            ArtistAvatarView(name: artist.name, imageUrl: artist.imageUrl, size: 88)
+                                            Text(artist.name)
+                                                .font(SieloTypography.labelMedium)
+                                                .foregroundColor(SieloColors.cream)
+                                                .lineLimit(1)
+                                        }
+                                        .frame(width: 92)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Section 4: Your playlists / Curated For You
+                VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Your playlists")
+                            .font(SieloFont.urbanist(size: 13, weight: .medium))
+                            .foregroundColor(SieloColors.textSecondary)
+                        Text("Curated For You")
+                            .font(SieloFont.sora(size: 22, weight: .bold))
+                            .foregroundColor(SieloColors.sand)
+                    }
+
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 12) {
-                            ForEach(container.playlistsRepository.playlists) { playlist in
+                        LazyHStack(spacing: 14) {
+                            // Import Bento Card
+                            Button {
+                                router.selectTab(.profile)
+                                router.push(.userPlaylists, in: .profile)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    RoundedRectangle(cornerRadius: 16)
+                                        .fill(
+                                            LinearGradient(
+                                                colors: [SieloColors.sand.opacity(0.28), SieloColors.oxfordBlue],
+                                                startPoint: .topLeading,
+                                                endPoint: .bottomTrailing
+                                            )
+                                        )
+                                        .frame(width: 136, height: 136)
+                                        .overlay(
+                                            VStack(spacing: 6) {
+                                                Image(systemName: "square.and.arrow.down.fill")
+                                                    .font(.title)
+                                                    .foregroundColor(SieloColors.sand)
+                                                Text("Import")
+                                                    .font(SieloTypography.labelMedium)
+                                                    .foregroundColor(SieloColors.cream)
+                                            }
+                                        )
+                                    Text("Import Playlist")
+                                        .font(SieloTypography.titleSmall)
+                                        .foregroundColor(SieloColors.cream)
+                                        .lineLimit(1)
+                                    Text("Spotify & YouTube")
+                                        .font(SieloTypography.bodySmall)
+                                        .foregroundColor(SieloColors.textSecondary)
+                                }
+                                .frame(width: 136)
+                            }
+                            .buttonStyle(.plain)
+
+                            // Liked Songs Card
+                            Button {
+                                router.selectTab(.profile)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    RoundedRectangle(cornerRadius: 16)
+                                        .fill(
+                                            LinearGradient(
+                                                colors: [Color(hex: 0x5C2A3E), SieloColors.oxfordBlue],
+                                                startPoint: .topLeading,
+                                                endPoint: .bottomTrailing
+                                            )
+                                        )
+                                        .frame(width: 136, height: 136)
+                                        .overlay(
+                                            Image(systemName: "heart.fill")
+                                                .font(.largeTitle)
+                                                .foregroundColor(SieloColors.sand)
+                                        )
+                                    Text("Liked Songs")
+                                        .font(SieloTypography.titleSmall)
+                                        .foregroundColor(SieloColors.cream)
+                                        .lineLimit(1)
+                                    Text("\(likedCount) favorites")
+                                        .font(SieloTypography.bodySmall)
+                                        .foregroundColor(SieloColors.textSecondary)
+                                }
+                                .frame(width: 136)
+                            }
+                            .buttonStyle(.plain)
+
+                            ForEach(playlistsRepo.playlists) { playlist in
                                 Button {
                                     router.push(.playlistDetail(id: playlist.id, title: playlist.title))
                                 } label: {
-                                    VStack(alignment: .leading, spacing: 6) {
-                                        RoundedRectangle(cornerRadius: 16)
-                                            .fill(SieloColors.oxfordBlue)
-                                            .frame(width: 124, height: 124)
-                                            .overlay(
-                                                Image(systemName: playlist.id == UserPlaylist.downloadedCacheId ? "arrow.down.circle.fill" : "music.note.list")
-                                                    .font(.title)
-                                                    .foregroundColor(SieloColors.sand)
-                                            )
+                                    VStack(alignment: .leading, spacing: 8) {
+                                        TrackArtworkView(
+                                            title: playlist.title,
+                                            artist: "",
+                                            urlString: playlist.coverUrl,
+                                            size: 136,
+                                            cornerRadius: 16
+                                        )
                                         Text(playlist.title)
                                             .font(SieloTypography.titleSmall)
                                             .foregroundColor(SieloColors.cream)
@@ -168,7 +280,7 @@ public struct HomeScreen: View {
                                             .font(SieloTypography.bodySmall)
                                             .foregroundColor(SieloColors.textSecondary)
                                     }
-                                    .frame(width: 124)
+                                    .frame(width: 136)
                                 }
                                 .buttonStyle(.plain)
                             }
@@ -176,43 +288,55 @@ public struct HomeScreen: View {
                     }
                 }
 
-                // Rediscover Your Favorites
+                // Section 5: Rediscover Your Favorites
                 if !rediscoverFavorites.isEmpty {
-                    sectionHeader("Rediscover Your Favorites")
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 14) {
-                            ForEach(rediscoverFavorites) { track in
-                                trackCard(track, queue: rediscoverFavorites)
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Rediscover Your Favorites")
+                            .font(SieloFont.sora(size: 22, weight: .bold))
+                            .foregroundColor(SieloColors.sand)
+
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            LazyHStack(spacing: 14) {
+                                ForEach(rediscoverFavorites) { track in
+                                    keepListeningCard(track)
+                                }
                             }
                         }
                     }
                 }
 
-                // Trending Music Genres
-                sectionHeader("Trending Music Genres")
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                    ForEach(genres, id: \.self) { genre in
-                        Button {
-                            router.push(.genreDetail(genre))
-                        } label: {
-                            HStack {
-                                Text(genre)
-                                    .font(SieloTypography.titleSmall)
-                                    .foregroundColor(SieloColors.cream)
-                                Spacer()
-                                Image(systemName: "waveform")
-                                    .foregroundColor(SieloColors.sand.opacity(0.8))
+                // Section 6: Trending Music Genres
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Trending Music Genres")
+                        .font(SieloFont.sora(size: 22, weight: .bold))
+                        .foregroundColor(SieloColors.sand)
+
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                        ForEach(Array(genres.enumerated()), id: \.element) { idx, genre in
+                            Button {
+                                router.push(.genreDetail(genre))
+                            } label: {
+                                ZStack(alignment: .bottomTrailing) {
+                                    Text(genre)
+                                        .font(SieloTypography.titleSmall)
+                                        .foregroundColor(SieloColors.cream)
+                                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                                        .padding(14)
+                                    Image(systemName: "waveform")
+                                        .font(.title3)
+                                        .foregroundColor(SieloColors.cream.opacity(0.28))
+                                        .padding(12)
+                                }
+                                .frame(height: 76)
+                                .background(genreGradient(idx))
+                                .clipShape(RoundedRectangle(cornerRadius: 16))
                             }
-                            .padding(16)
-                            .background(SieloColors.oxfordBlue)
-                            .clipShape(RoundedRectangle(cornerRadius: 16))
-                            .overlay(RoundedRectangle(cornerRadius: 16).stroke(SieloColors.borderGlass, lineWidth: 1))
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 18)
             .padding(.top, 12)
             .padding(.bottom, 160)
         }
@@ -241,26 +365,25 @@ public struct HomeScreen: View {
         }
     }
 
-    private func sectionHeader(_ title: String) -> some View {
-        Text(title)
-            .font(SieloTypography.headlineMedium)
-            .foregroundColor(SieloColors.cream)
-    }
-
-    private func trackCard(_ track: SieloTrack, queue: [SieloTrack]) -> some View {
+    private func keepListeningCard(_ track: SieloTrack) -> some View {
         Button {
             container.playerManager.playTrack(track)
         } label: {
             VStack(alignment: .leading, spacing: 6) {
-                AsyncImage(url: track.thumbnailUrl.flatMap(URL.init)) { phase in
-                    if case .success(let img) = phase {
-                        img.resizable().scaledToFill()
-                    } else {
-                        SieloColors.oxfordBlue
+                ZStack(alignment: .topTrailing) {
+                    TrackArtworkView(title: track.title, artist: track.artist, urlString: track.thumbnailUrl, size: 138, cornerRadius: 16)
+                    Button {
+                        selectedActionTrack = track
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.caption)
+                            .foregroundColor(SieloColors.cream)
+                            .padding(6)
+                            .background(SieloColors.obsidianBlack.opacity(0.65))
+                            .clipShape(Circle())
                     }
+                    .padding(6)
                 }
-                .frame(width: 132, height: 132)
-                .clipShape(RoundedRectangle(cornerRadius: 16))
 
                 Text(track.title)
                     .font(SieloTypography.titleSmall)
@@ -271,52 +394,7 @@ public struct HomeScreen: View {
                     .foregroundColor(SieloColors.textSecondary)
                     .lineLimit(1)
             }
-            .frame(width: 132)
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func trackRow(_ track: SieloTrack, queue: [SieloTrack]) -> some View {
-        Button {
-            container.playerManager.playTrack(track)
-        } label: {
-            HStack(spacing: 12) {
-                AsyncImage(url: track.thumbnailUrl.flatMap(URL.init)) { phase in
-                    if case .success(let img) = phase {
-                        img.resizable().scaledToFill()
-                    } else {
-                        SieloColors.surfaceElevated
-                    }
-                }
-                .frame(width: 52, height: 52)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(track.title)
-                        .font(SieloTypography.titleSmall)
-                        .foregroundColor(SieloColors.cream)
-                        .lineLimit(1)
-                    Text(track.artist)
-                        .font(SieloTypography.bodySmall)
-                        .foregroundColor(SieloColors.textSecondary)
-                        .lineLimit(1)
-                }
-                Spacer()
-                Text(track.formattedDuration)
-                    .font(SieloTypography.labelSmall)
-                    .foregroundColor(SieloColors.textMuted)
-                Button {
-                    selectedActionTrack = track
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .foregroundColor(SieloColors.textSecondary)
-                        .padding(6)
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(10)
-            .background(SieloColors.oxfordBlue)
-            .clipShape(RoundedRectangle(cornerRadius: 14))
+            .frame(width: 138)
         }
         .buttonStyle(.plain)
         .contextMenu {
@@ -326,21 +404,37 @@ public struct HomeScreen: View {
         }
     }
 
+    private func genreGradient(_ index: Int) -> LinearGradient {
+        let palettes: [(Color, Color)] = [
+            (Color(hex: 0x3D2645), Color(hex: 0x1B263B)),
+            (Color(hex: 0x1F4E5F), Color(hex: 0x0D1B2A)),
+            (Color(hex: 0x5C3D2E), Color(hex: 0x1B263B)),
+            (Color(hex: 0x2D4059), Color(hex: 0x1B263B)),
+            (Color(hex: 0x4A2545), Color(hex: 0x1B263B)),
+            (Color(hex: 0x2B580C), Color(hex: 0x0D1B2A)),
+            (Color(hex: 0x6B2D5C), Color(hex: 0x1B263B)),
+            (Color(hex: 0x3F4E4F), Color(hex: 0x0D1B2A)),
+            (Color(hex: 0x2B3A67), Color(hex: 0x0D1B2A)),
+            (Color(hex: 0x4E3D42), Color(hex: 0x1B263B))
+        ]
+        let pair = palettes[index % palettes.count]
+        return LinearGradient(colors: [pair.0, pair.1], startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+
     private func refreshHome() async {
         isLoading = true
         defer { isLoading = false }
 
-        // Keep listening from local DB
         if let recent = try? await container.database.listeningHistory.getAllHistoryList(limit: 20) {
             var seen = Set<String>()
             keepListening = recent.compactMap { ev in
                 guard seen.insert(ev.songId).inserted else { return nil }
                 return SieloTrack(id: ev.songId, title: ev.songTitle, artist: ev.artistName, album: ev.albumName, thumbnailUrl: ev.thumbnailUrl)
-            }.prefix(5).map { $0 }
+            }.prefix(6).map { $0 }
         }
 
-        // Rediscover Favorites (>48h unplayed)
         if let favs = try? await container.database.favorites.getAllFavoritesList() {
+            likedCount = favs.count
             let twoDaysAgoMs = Int64((Date().timeIntervalSince1970 - 48 * 3600) * 1000)
             let recentIds = Set((try? await container.database.listeningHistory.getSongIdsPlayedSince(twoDaysAgoMs)) ?? [])
             rediscoverFavorites = favs
@@ -351,10 +445,11 @@ public struct HomeScreen: View {
 
         let seedArtists = container.userManager.getTopTasteArtists() + (container.userManager.currentUser?.favoriteArtists ?? [])
         let seedQuery = seedArtists.first ?? "Arijit Singh"
-        let searchRes = await InnerTubeClient.shared.search(query: seedQuery)
-        songsForYou = searchRes.tracks
+        topArtistName = seedQuery
 
-        let artists = await InnerTubeClient.shared.searchArtists(query: seedQuery)
-        similarArtists = Array(artists.prefix(8))
+        async let searchRes = InnerTubeClient.shared.search(query: seedQuery)
+        async let artistsRes = InnerTubeClient.shared.searchArtists(query: seedQuery)
+        songsForYou = await searchRes.tracks
+        similarArtists = Array((await artistsRes).prefix(10))
     }
 }
