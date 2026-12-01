@@ -21,6 +21,8 @@ public struct ListenTogetherScreen: View {
     @State private var showAddPlaylistSheet: Bool = false
     @State private var roomSearchQuery: String = ""
     @State private var roomSearchResults: [SieloTrack] = []
+    @State private var addedTrackIds: Set<String> = []
+    @State private var showHostTransferDialog: Bool = false
     @State private var copiedFeedback: Bool = false
 
     public init(router: SieloRouter) {
@@ -238,13 +240,28 @@ public struct ListenTogetherScreen: View {
             // Top Bar
             HStack(spacing: 10) {
                 Button {
-                    manager.leaveRoom(intentional: true)
+                    if room.isHost && room.participants.count > 1 {
+                        showHostTransferDialog = true
+                    } else {
+                        manager.leaveRoom(intentional: true)
+                    }
                 } label: {
                     Image(systemName: "rectangle.portrait.and.arrow.right")
                         .foregroundColor(SieloColors.cream)
                         .padding(9)
                         .background(SieloColors.oxfordBlue)
                         .clipShape(Circle())
+                }
+                .confirmationDialog("Leave Room", isPresented: $showHostTransferDialog) {
+                    ForEach(room.participants.filter { $0.id != room.localUserId }) { other in
+                        Button("Make \(other.name) Host & Leave") {
+                            manager.transferHostAndLeave(to: other.id)
+                        }
+                    }
+                    Button("Leave Without Transfer", role: .destructive) {
+                        manager.leaveRoom(intentional: true)
+                    }
+                    Button("Cancel", role: .cancel) {}
                 }
 
                 Button {
@@ -405,8 +422,10 @@ public struct ListenTogetherScreen: View {
                             }
                         }
                     List(roomSearchResults) { track in
+                        let isAdded = addedTrackIds.contains(track.id)
                         Button {
                             manager.addToQueue(track)
+                            addedTrackIds.insert(track.id)
                         } label: {
                             HStack(spacing: 12) {
                                 TrackArtworkView(title: track.title, artist: track.artist, urlString: track.thumbnailUrl, size: 46, cornerRadius: 8)
@@ -415,7 +434,13 @@ public struct ListenTogetherScreen: View {
                                     Text(track.artist).font(.caption).foregroundColor(SieloColors.textSecondary).lineLimit(1)
                                 }
                                 Spacer()
-                                Image(systemName: "plus.circle.fill").foregroundColor(SieloColors.sand)
+                                if isAdded {
+                                    Text("Added ✓")
+                                        .font(SieloTypography.labelSmall)
+                                        .foregroundColor(SieloColors.sageGreen)
+                                } else {
+                                    Image(systemName: "plus.circle.fill").foregroundColor(SieloColors.sand)
+                                }
                             }
                         }
                         .listRowBackground(SieloColors.oxfordBlue)
@@ -484,11 +509,28 @@ public struct ListenTogetherScreen: View {
                             .contextMenu {
                                 Button { replyTarget = msg } label: { Label("Reply", systemImage: "arrowshape.turn.up.left") }
                             }
+                            .gesture(
+                                DragGesture(minimumDistance: 24)
+                                    .onEnded { value in
+                                        if value.translation.width > 40 {
+                                            replyTarget = msg
+                                        }
+                                    }
+                            )
                             if !isMine { Spacer(minLength: 40) }
                         }
                     }
                 }
                 .padding(.horizontal, 16)
+            }
+
+            if !room.typingUsers.isEmpty {
+                let names = room.typingUsers.values.joined(separator: ", ")
+                Text("\(names) typing...")
+                    .font(SieloTypography.labelSmall)
+                    .foregroundColor(SieloColors.sageGreen)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
             }
 
             if let reply = replyTarget {
@@ -511,6 +553,9 @@ public struct ListenTogetherScreen: View {
                     .padding(11)
                     .background(SieloColors.oxfordBlue)
                     .clipShape(RoundedRectangle(cornerRadius: 14))
+                    .onChange(of: chatInput) { val in
+                        manager.sendTyping(!val.isEmpty)
+                    }
                 Button {
                     manager.sendChatMessage(chatInput, replyTo: replyTarget)
                     chatInput = ""

@@ -1,8 +1,7 @@
 import SwiftUI
 import SieloCoreDatabase
 
-/// Mirrors StatsScreen.kt + VibeRadarSection.kt:
-/// Timeframe selector, Planetary Universe metrics, 5-axis interactive Pentagon Vibe Radar, Circadian Flow, and Top Artists/Tracks.
+/// Mirrors Android StatsScreen.kt + MusicUniverseHero + VibeRadarSection + WhenYouListenSection.
 public struct StatsScreen: View {
     @EnvironmentObject private var container: SieloContainer
 
@@ -14,6 +13,7 @@ public struct StatsScreen: View {
     @State private var topArtists: [ArtistStat] = []
     @State private var topSongs: [SongStat] = []
     @State private var streamHistory: [ListeningEventEntity] = []
+    @State private var hourCounts: [HourCount] = []
     @State private var selectedMetricId: String? = nil
 
     public init() {}
@@ -29,11 +29,11 @@ public struct StatsScreen: View {
         )
 
         ScrollView {
-            VStack(spacing: 20) {
+            VStack(spacing: 22) {
                 // Header & Timeframe Picker
                 HStack {
                     Text("Listening Universe")
-                        .font(SieloTypography.headlineLarge)
+                        .font(SieloFont.sora(size: 24, weight: .bold))
                         .foregroundColor(SieloColors.cream)
                     Spacer()
                     Menu {
@@ -54,6 +54,10 @@ public struct StatsScreen: View {
                         .clipShape(Capsule())
                     }
                 }
+
+                // Planetary Orbiting Globe Hero (4 depth-sorted pearls orbiting tilted -22° around img_stats_globe)
+                MusicUniverseHeroView()
+                    .frame(height: 220)
 
                 // 4 Planetary Stat Cards
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
@@ -98,6 +102,9 @@ public struct StatsScreen: View {
                 .background(SieloColors.oxfordBlue)
                 .clipShape(RoundedRectangle(cornerRadius: 20))
                 .overlay(RoundedRectangle(cornerRadius: 20).stroke(SieloColors.borderGlass, lineWidth: 1))
+
+                // When You Listen (Circadian Flow)
+                WhenYouListenCard(hourCounts: hourCounts)
 
                 // Top Artists
                 if !topArtists.isEmpty {
@@ -213,6 +220,176 @@ public struct StatsScreen: View {
         self.totalTimeMs = hist.reduce(0) { $0 + $1.durationPlayedMs }
         self.uniqueSongs = Set(hist.map(\.songId)).count
         self.uniqueArtists = Set(hist.map(\.artistName)).count
+
+        var byHour: [Int: Int] = [:]
+        for ev in hist { byHour[ev.hourOfDay, default: 0] += 1 }
+        self.hourCounts = byHour.map { HourCount(hourOfDay: $0.key, count: $0.value, totalDurationMs: 0) }
+    }
+}
+
+// MARK: - Planetary Orbiting Globe Hero (4 pearls orbiting tilted -22°)
+
+private struct MusicUniverseHeroView: View {
+    private struct OrbitPearl {
+        let phaseOffset: Double
+        let speed: Double
+        let radiusX: CGFloat
+        let radiusY: CGFloat
+        let size: CGFloat
+        let color: Color
+    }
+
+    private let pearls: [OrbitPearl] = [
+        OrbitPearl(phaseOffset: 0.0, speed: 0.85, radiusX: 118, radiusY: 36, size: 11, color: SieloColors.sand),
+        OrbitPearl(phaseOffset: .pi * 0.5, speed: 0.65, radiusX: 134, radiusY: 42, size: 9, color: SieloColors.sageGreen),
+        OrbitPearl(phaseOffset: .pi, speed: 1.05, radiusX: 104, radiusY: 30, size: 8, color: SieloColors.cream),
+        OrbitPearl(phaseOffset: .pi * 1.5, speed: 0.75, radiusX: 146, radiusY: 46, size: 10, color: SieloColors.slateBlue)
+    ]
+
+    var body: some View {
+        TimelineView(.animation) { timeline in
+            let t = timeline.date.timeIntervalSinceReferenceDate
+            let tilt = -22.0 * .pi / 180.0
+
+            GeometryReader { geo in
+                let cx = geo.size.width / 2
+                let cy = geo.size.height / 2
+
+                ZStack {
+                    // Ambient radial glow behind globe
+                    Circle()
+                        .fill(
+                            RadialGradient(
+                                colors: [SieloColors.sand.opacity(0.22), SieloColors.slateBlue.opacity(0.08), .clear],
+                                center: .center,
+                                startRadius: 10,
+                                endRadius: 115
+                            )
+                        )
+                        .frame(width: 230, height: 230)
+
+                    // Tilted orbital ring paths
+                    ForEach(0..<pearls.count, id: \.self) { i in
+                        Ellipse()
+                            .stroke(SieloColors.slateBlue.opacity(0.32), lineWidth: 1)
+                            .frame(width: pearls[i].radiusX * 2, height: pearls[i].radiusY * 2)
+                            .rotationEffect(.degrees(-22))
+                    }
+
+                    // Back-arc pearls (sin(angle) < 0 -> behind globe)
+                    ForEach(0..<pearls.count, id: \.self) { i in
+                        let p = pearls[i]
+                        let angle = t * p.speed + p.phaseOffset
+                        if sin(angle) < 0 {
+                            let pos = rotatedOrbitPoint(cx: cx, cy: cy, rx: p.radiusX, ry: p.radiusY, angle: angle, tilt: tilt)
+                            pearlDot(p, alpha: 0.55)
+                                .position(pos)
+                        }
+                    }
+
+                    // Center Sielo Globe
+                    if let uiImg = UIImage(named: "img_stats_globe") {
+                        Image(uiImage: uiImg)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 116, height: 116)
+                            .clipShape(Circle())
+                            .shadow(color: SieloColors.sand.opacity(0.28), radius: 18)
+                    } else {
+                        Circle()
+                            .fill(
+                                RadialGradient(colors: [SieloColors.sand, SieloColors.oxfordBlue], center: .topLeading, startRadius: 10, endRadius: 70)
+                            )
+                            .frame(width: 112, height: 112)
+                            .overlay(
+                                Image(systemName: "globe.americas.fill")
+                                    .font(.system(size: 54))
+                                    .foregroundColor(SieloColors.cream.opacity(0.9))
+                            )
+                    }
+
+                    // Front-arc pearls (sin(angle) >= 0 -> in front of globe)
+                    ForEach(0..<pearls.count, id: \.self) { i in
+                        let p = pearls[i]
+                        let angle = t * p.speed + p.phaseOffset
+                        if sin(angle) >= 0 {
+                            let pos = rotatedOrbitPoint(cx: cx, cy: cy, rx: p.radiusX, ry: p.radiusY, angle: angle, tilt: tilt)
+                            pearlDot(p, alpha: 1.0)
+                                .position(pos)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func pearlDot(_ p: OrbitPearl, alpha: Double) -> some View {
+        Circle()
+            .fill(p.color.opacity(alpha))
+            .frame(width: p.size, height: p.size)
+            .shadow(color: p.color.opacity(0.65 * alpha), radius: 5)
+    }
+
+    private func rotatedOrbitPoint(cx: CGFloat, cy: CGFloat, rx: CGFloat, ry: CGFloat, angle: Double, tilt: Double) -> CGPoint {
+        let x0 = rx * CGFloat(cos(angle))
+        let y0 = ry * CGFloat(sin(angle))
+        let xr = x0 * CGFloat(cos(tilt)) - y0 * CGFloat(sin(tilt))
+        let yr = x0 * CGFloat(sin(tilt)) + y0 * CGFloat(cos(tilt))
+        return CGPoint(x: cx + xr, y: cy + yr)
+    }
+}
+
+// MARK: - When You Listen (Circadian Flow)
+
+private struct WhenYouListenCard: View {
+    let hourCounts: [HourCount]
+
+    var body: some View {
+        let morning = hourCounts.filter { (6...11).contains($0.hourOfDay) }.reduce(0) { $0 + $1.count }
+        let afternoon = hourCounts.filter { (12...16).contains($0.hourOfDay) }.reduce(0) { $0 + $1.count }
+        let evening = hourCounts.filter { (17...21).contains($0.hourOfDay) }.reduce(0) { $0 + $1.count }
+        let night = hourCounts.filter { $0.hourOfDay >= 22 || $0.hourOfDay <= 5 }.reduce(0) { $0 + $1.count }
+        let maxVal = max(1, max(morning, afternoon, evening, night))
+
+        VStack(alignment: .leading, spacing: 14) {
+            Text("When You Listen")
+                .font(SieloTypography.headlineMedium)
+                .foregroundColor(SieloColors.cream)
+
+            HStack(alignment: .bottom, spacing: 14) {
+                slotBar(label: "Morning", count: morning, maxVal: maxVal, icon: "sunrise.fill")
+                slotBar(label: "Afternoon", count: afternoon, maxVal: maxVal, icon: "sun.max.fill")
+                slotBar(label: "Evening", count: evening, maxVal: maxVal, icon: "sunset.fill")
+                slotBar(label: "Night", count: night, maxVal: maxVal, icon: "moon.stars.fill")
+            }
+            .frame(height: 110)
+        }
+        .padding(16)
+        .background(SieloColors.oxfordBlue)
+        .clipShape(RoundedRectangle(cornerRadius: 20))
+        .overlay(RoundedRectangle(cornerRadius: 20).stroke(SieloColors.borderGlass, lineWidth: 1))
+    }
+
+    private func slotBar(label: String, count: Int, maxVal: Int, icon: String) -> some View {
+        let ratio = CGFloat(count) / CGFloat(maxVal)
+        return VStack(spacing: 6) {
+            Spacer()
+            Text("\(count)")
+                .font(SieloTypography.labelSmall)
+                .foregroundColor(SieloColors.sand)
+            RoundedRectangle(cornerRadius: 6)
+                .fill(
+                    LinearGradient(colors: [SieloColors.sand, SieloColors.sageGreen], startPoint: .top, endPoint: .bottom)
+                )
+                .frame(height: max(8, 52 * ratio))
+            Image(systemName: icon)
+                .font(.caption2)
+                .foregroundColor(SieloColors.textSecondary)
+            Text(label)
+                .font(.system(size: 10))
+                .foregroundColor(SieloColors.textSecondary)
+        }
+        .frame(maxWidth: .infinity)
     }
 }
 
@@ -227,7 +404,6 @@ private struct VibeRadarPentagonView: View {
 
             ZStack {
                 Canvas { context, _ in
-                    // Concentric pentagons (25%, 50%, 75%, 100%)
                     for ring in [CGFloat(0.25), CGFloat(0.5), CGFloat(0.75), CGFloat(1.0)] {
                         var path = Path()
                         for i in 0..<5 {
@@ -242,7 +418,6 @@ private struct VibeRadarPentagonView: View {
                         context.stroke(path, with: .color(SieloColors.slateBlue.opacity(0.45)), lineWidth: 1)
                     }
 
-                    // Data polygon
                     var dataPath = Path()
                     for (i, m) in metrics.enumerated() {
                         let angle = (-90.0 + Double(i) * 72.0) * .pi / 180.0
@@ -255,7 +430,6 @@ private struct VibeRadarPentagonView: View {
                     context.stroke(dataPath, with: .color(SieloColors.sand), lineWidth: 2)
                 }
 
-                // Tappable Labels
                 ForEach(Array(metrics.enumerated()), id: \.element.id) { i, metric in
                     let angle = (-90.0 + Double(i) * 72.0) * .pi / 180.0
                     let labelR = radius + 24

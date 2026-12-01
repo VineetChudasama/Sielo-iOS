@@ -127,6 +127,22 @@ public final class ListenTogetherManager: ObservableObject {
         publishEvent(RoomEvent(type: "chat", senderId: state.localUserId, senderName: state.localUserName, message: msg), qos: .qos0)
     }
 
+    public func sendTyping(_ isTyping: Bool) {
+        guard let state = roomState else { return }
+        publishEvent(RoomEvent(type: "typing", senderId: state.localUserId, senderName: state.localUserName, isTyping: isTyping), qos: .qos0)
+    }
+
+    public func transferHostAndLeave(to targetUserId: String) {
+        guard let state = roomState else { return }
+        publishEvent(RoomEvent(
+            type: "transfer_host",
+            senderId: state.localUserId,
+            senderName: state.localUserName,
+            targetUserId: targetUserId
+        ), qos: .qos1)
+        leaveRoom(intentional: true)
+    }
+
     public func addToQueue(_ track: SieloTrack) {
         guard var state = roomState else { return }
         let item = RoomQueueItem(id: UUID().uuidString, track: track, addedBy: state.localUserName, addedAt: nowMs())
@@ -339,6 +355,23 @@ public final class ListenTogetherManager: ObservableObject {
         case "chat":
             if let msg = event.message {
                 roomState?.messages.append(msg)
+                roomState?.typingUsers.removeValue(forKey: event.senderId)
+            }
+        case "typing":
+            if event.isTyping == true {
+                roomState?.typingUsers[event.senderId] = event.senderName
+            } else {
+                roomState?.typingUsers.removeValue(forKey: event.senderId)
+            }
+        case "transfer_host":
+            if let targetId = event.targetUserId {
+                for i in 0..<(roomState?.participants.count ?? 0) {
+                    roomState?.participants[i].isHost = (roomState?.participants[i].id == targetId)
+                }
+                if targetId == state.localUserId {
+                    roomState?.isHost = true
+                    startHostHeartbeat()
+                }
             }
         case "queue_add":
             if let added = event.queue {

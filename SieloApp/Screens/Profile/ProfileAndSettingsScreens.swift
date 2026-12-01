@@ -10,140 +10,256 @@ import SieloCoreRecommendations
 
 public struct ProfileScreen: View {
     @EnvironmentObject private var container: SieloContainer
+    @EnvironmentObject private var userManager: UserManager
+    @EnvironmentObject private var playlistsRepo: UserPlaylistsRepository
     @ObservedObject var router: SieloRouter
 
     @State private var favorites: [FavoriteTrackEntity] = []
     @State private var heavyRepeat: [SongStat] = []
     @State private var showLikedSheet = false
     @State private var showHistorySheet = false
+    @State private var showEditProfile = false
+    @State private var selectedActionTrack: SieloTrack?
 
     public init(router: SieloRouter) {
         self.router = router
     }
 
     public var body: some View {
-        let user = container.userManager.currentUser
+        let user = userManager.currentUser
 
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                // Profile Header
-                HStack(spacing: 14) {
-                    Circle()
-                        .fill(SieloColors.oxfordBlue)
-                        .frame(width: 64, height: 64)
-                        .overlay(
-                            Text(String((user?.name ?? "S").prefix(1)).uppercased())
-                                .font(SieloTypography.headlineLarge)
-                                .foregroundColor(SieloColors.sand)
-                        )
-
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(user?.name ?? "Guest Listener")
-                            .font(SieloTypography.headlineMedium)
-                            .foregroundColor(SieloColors.cream)
-                        if let handle = user?.username, !handle.isEmpty {
-                            Text("@\(handle)")
-                                .font(SieloTypography.labelMedium)
-                                .foregroundColor(SieloColors.sand)
+            VStack(alignment: .leading, spacing: 22) {
+                // Header Card (mirrors ProfileScreen.kt)
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 14) {
+                        if let photoStr = user?.photoUrl, let photoUrl = URL(string: photoStr) {
+                            AsyncImage(url: photoUrl) { phase in
+                                if case .success(let img) = phase {
+                                    img.resizable().scaledToFill()
+                                } else {
+                                    initialAvatar(name: user?.name ?? "S")
+                                }
+                            }
+                            .frame(width: 68, height: 68)
+                            .clipShape(Circle())
+                            .overlay(Circle().stroke(SieloColors.sand.opacity(0.6), lineWidth: 1.5))
                         } else {
-                            Text(user?.email ?? "Not signed in")
-                                .font(SieloTypography.bodySmall)
-                                .foregroundColor(SieloColors.textSecondary)
+                            initialAvatar(name: user?.name ?? "S")
                         }
+
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 5) {
+                                Text(user?.name ?? "Guest Listener")
+                                    .font(SieloFont.sora(size: 20, weight: .bold))
+                                    .foregroundColor(SieloColors.cream)
+                                if user != nil && user?.provider != .guest {
+                                    Image(systemName: "checkmark.seal.fill")
+                                        .font(.caption)
+                                        .foregroundColor(SieloColors.sand)
+                                }
+                            }
+                            if let handle = user?.username, !handle.isEmpty {
+                                Text("@\(handle)")
+                                    .font(SieloTypography.labelMedium)
+                                    .foregroundColor(SieloColors.sand)
+                            } else {
+                                Text(user?.email ?? "Not signed in")
+                                    .font(SieloTypography.bodySmall)
+                                    .foregroundColor(SieloColors.textSecondary)
+                            }
+                        }
+
+                        Spacer()
                     }
 
-                    Spacer()
+                    if let bio = user?.bio, !bio.isEmpty {
+                        Text(bio)
+                            .font(SieloTypography.bodySmall)
+                            .foregroundColor(SieloColors.textSecondary)
+                            .lineLimit(3)
+                    }
 
-                    Button {
-                        if user == nil || user?.provider == .guest {
-                            container.userManager.isAuthDialogOpen = true
-                        } else {
-                            Task { await container.userManager.signOut() }
+                    HStack(spacing: 10) {
+                        if user != nil && user?.provider != .guest {
+                            Button {
+                                showEditProfile = true
+                            } label: {
+                                Label("Edit Profile", systemImage: "pencil")
+                                    .font(SieloTypography.labelMedium)
+                                    .foregroundColor(SieloColors.cream)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 7)
+                                    .background(SieloColors.surfaceElevated)
+                                    .clipShape(Capsule())
+                            }
                         }
-                    } label: {
-                        Text(user == nil || user?.provider == .guest ? "Sign In" : "Log Out")
-                            .font(SieloTypography.labelMedium)
-                            .foregroundColor(SieloColors.obsidianBlack)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background(SieloColors.sand)
-                            .clipShape(Capsule())
+
+                        Button {
+                            userManager.isOnboardingOpen = true
+                        } label: {
+                            Label("Edit Taste", systemImage: "sparkles")
+                                .font(SieloTypography.labelMedium)
+                                .foregroundColor(SieloColors.sand)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 7)
+                                .background(SieloColors.surfaceElevated)
+                                .clipShape(Capsule())
+                        }
+
+                        Spacer()
+
+                        Button {
+                            if user == nil || user?.provider == .guest {
+                                userManager.isAuthDialogOpen = true
+                            } else {
+                                Task { await userManager.signOut() }
+                            }
+                        } label: {
+                            Text(user == nil || user?.provider == .guest ? "Sign In" : "Log Out")
+                                .font(SieloTypography.labelMedium)
+                                .foregroundColor(SieloColors.obsidianBlack)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 7)
+                                .background(SieloColors.sand)
+                                .clipShape(Capsule())
+                        }
                     }
                 }
                 .padding(16)
                 .background(SieloColors.oxfordBlue)
                 .clipShape(RoundedRectangle(cornerRadius: 20))
+                .overlay(RoundedRectangle(cornerRadius: 20).stroke(SieloColors.borderGlass, lineWidth: 1))
 
-                // Your Music Bento Grid
+                // Your Music Bento Grid (2x2 with instant Play on Liked Songs)
+                Text("Your Music")
+                    .font(SieloFont.sora(size: 20, weight: .bold))
+                    .foregroundColor(SieloColors.sand)
+
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                    bentoCard(title: "Liked Songs", subtitle: "\(favorites.count) tracks", icon: "heart.fill") {
-                        showLikedSheet = true
+                    ZStack(alignment: .bottomTrailing) {
+                        bentoCard(title: "Liked Songs", subtitle: "\(favorites.count) tracks", icon: "heart.fill", accent: Color(hex: 0x6B2D5C)) {
+                            showLikedSheet = true
+                        }
+                        if !favorites.isEmpty {
+                            Button {
+                                let tracks = favorites.map { SieloTrack(id: $0.id, title: $0.title, artist: $0.artist, thumbnailUrl: $0.thumbnailUrl) }
+                                container.playerManager.playAlbum(tracks: tracks)
+                            } label: {
+                                Image(systemName: "play.fill")
+                                    .font(.caption)
+                                    .foregroundColor(SieloColors.obsidianBlack)
+                                    .padding(9)
+                                    .background(SieloColors.sand)
+                                    .clipShape(Circle())
+                            }
+                            .padding(10)
+                        }
                     }
-                    bentoCard(title: "Playlists", subtitle: "\(container.playlistsRepository.playlists.count) lists", icon: "music.note.list") {
+                    bentoCard(title: "Playlists", subtitle: "\(playlistsRepo.playlists.count) lists", icon: "music.note.list", accent: SieloColors.slateBlue) {
                         router.push(.userPlaylists, in: .profile)
                     }
-                    bentoCard(title: "History", subtitle: "Recently played", icon: "clock.arrow.circlepath") {
+                    bentoCard(title: "History", subtitle: "Recently played", icon: "clock.arrow.circlepath", accent: SieloColors.sageGreen) {
                         showHistorySheet = true
                     }
-                    bentoCard(title: "Downloads", subtitle: "\(OfflineCacheManager.shared.getCachedTracks().count) cached", icon: "arrow.down.circle.fill") {
+                    bentoCard(title: "Downloads", subtitle: "\(OfflineCacheManager.shared.getCachedTracks().count) cached", icon: "arrow.down.circle.fill", accent: SieloColors.sand) {
                         router.push(.playlistDetail(id: UserPlaylist.downloadedCacheId, title: "Downloaded Cache"), in: .profile)
                     }
                 }
 
-                // Favorite Artists
-                if let favArtists = user?.favoriteArtists, !favArtists.isEmpty {
+                // Favorite Artists + Add Artists
+                HStack {
                     Text("Favorite Artists")
-                        .font(SieloTypography.headlineSmall)
-                        .foregroundColor(SieloColors.cream)
+                        .font(SieloFont.sora(size: 19, weight: .bold))
+                        .foregroundColor(SieloColors.sand)
+                    Spacer()
+                    Button {
+                        userManager.isOnboardingOpen = true
+                    } label: {
+                        Text("+ Add Artists")
+                            .font(SieloTypography.labelSmall)
+                            .foregroundColor(SieloColors.sand)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(SieloColors.oxfordBlue)
+                            .clipShape(Capsule())
+                    }
+                }
+
+                if let favArtists = user?.favoriteArtists, !favArtists.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 12) {
+                        HStack(spacing: 14) {
                             ForEach(favArtists, id: \.self) { name in
                                 Button {
                                     router.push(.artistProfile(SieloArtist(id: name.lowercased(), name: name)), in: .profile)
                                 } label: {
-                                    Text(name)
-                                        .font(SieloTypography.labelMedium)
-                                        .foregroundColor(SieloColors.cream)
-                                        .padding(.horizontal, 14)
-                                        .padding(.vertical, 8)
-                                        .background(SieloColors.oxfordBlue)
-                                        .clipShape(Capsule())
+                                    VStack(spacing: 6) {
+                                        ArtistAvatarView(name: name, imageUrl: nil, size: 70)
+                                        Text(name)
+                                            .font(SieloTypography.labelSmall)
+                                            .foregroundColor(SieloColors.cream)
+                                            .lineLimit(1)
+                                    }
+                                    .frame(width: 76)
                                 }
+                                .buttonStyle(.plain)
                             }
                         }
                     }
                 }
 
-                // On Heavy Repeat
+                // On Heavy Repeat + PLAY HEAVY ROTATION
                 if !heavyRepeat.isEmpty {
-                    Text("On Heavy Repeat")
-                        .font(SieloTypography.headlineSmall)
-                        .foregroundColor(SieloColors.cream)
-
-                    ForEach(Array(heavyRepeat.prefix(10).enumerated()), id: \.offset) { idx, song in
+                    HStack {
+                        Text("On Heavy Repeat")
+                            .font(SieloFont.sora(size: 19, weight: .bold))
+                            .foregroundColor(SieloColors.sand)
+                        Spacer()
                         Button {
                             let tracks = heavyRepeat.map {
                                 SieloTrack(id: $0.songId, title: $0.songTitle, artist: $0.artistName, thumbnailUrl: $0.thumbnailUrl)
                             }
-                            container.playerManager.playTrack(tracks[idx], queue: tracks)
+                            container.playerManager.playAlbum(tracks: tracks)
                         } label: {
-                            HStack {
-                                Text("#\(idx + 1)")
-                                    .font(SieloTypography.titleSmall)
-                                    .foregroundColor(SieloColors.sand)
-                                    .frame(width: 28, alignment: .leading)
-                                VStack(alignment: .leading) {
-                                    Text(song.songTitle).font(SieloTypography.titleSmall).foregroundColor(SieloColors.cream).lineLimit(1)
-                                    Text(song.artistName).font(SieloTypography.bodySmall).foregroundColor(SieloColors.textSecondary).lineLimit(1)
-                                }
-                                Spacer()
-                                Text("\(song.playCount)x").font(SieloTypography.labelSmall).foregroundColor(SieloColors.sageGreen)
-                            }
-                            .padding(12)
-                            .background(SieloColors.oxfordBlue)
-                            .clipShape(RoundedRectangle(cornerRadius: 14))
+                            Label("PLAY ALL", systemImage: "play.fill")
+                                .font(SieloTypography.labelSmall)
+                                .foregroundColor(SieloColors.obsidianBlack)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(SieloColors.sand)
+                                .clipShape(Capsule())
                         }
-                        .buttonStyle(.plain)
+                    }
+
+                    ForEach(Array(heavyRepeat.prefix(10).enumerated()), id: \.offset) { idx, song in
+                        let track = SieloTrack(id: song.songId, title: song.songTitle, artist: song.artistName, thumbnailUrl: song.thumbnailUrl)
+                        HStack(spacing: 12) {
+                            Text("#\(idx + 1)")
+                                .font(SieloTypography.titleSmall)
+                                .foregroundColor(SieloColors.sand)
+                                .frame(width: 26, alignment: .leading)
+                            TrackArtworkView(title: song.songTitle, artist: song.artistName, urlString: song.thumbnailUrl, size: 46, cornerRadius: 8)
+                            VStack(alignment: .leading) {
+                                Text(song.songTitle).font(SieloTypography.titleSmall).foregroundColor(SieloColors.cream).lineLimit(1)
+                                Text(song.artistName).font(SieloTypography.bodySmall).foregroundColor(SieloColors.textSecondary).lineLimit(1)
+                            }
+                            Spacer()
+                            Text("\(song.playCount)x").font(SieloTypography.labelSmall).foregroundColor(SieloColors.sageGreen)
+                            Button { selectedActionTrack = track } label: {
+                                Image(systemName: "ellipsis").foregroundColor(SieloColors.textSecondary).padding(6)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .padding(10)
+                        .background(SieloColors.oxfordBlue)
+                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            let tracks = heavyRepeat.map {
+                                SieloTrack(id: $0.songId, title: $0.songTitle, artist: $0.artistName, thumbnailUrl: $0.thumbnailUrl)
+                            }
+                            container.playerManager.playTrack(tracks[idx], queue: tracks)
+                        }
                     }
                 }
             }
@@ -162,6 +278,14 @@ public struct ProfileScreen: View {
                 }
             }
         }
+        .sheet(isPresented: $showEditProfile) {
+            EditProfileSheet(userManager: userManager, cloudSyncManager: container.cloudSyncManager)
+        }
+        .sheet(item: $selectedActionTrack) { track in
+            SongActionsSheet(track: track) { artistName in
+                router.push(.artistProfile(SieloArtist(id: artistName.lowercased(), name: artistName)), in: .profile)
+            }
+        }
         .sheet(isPresented: $showLikedSheet) {
             NavigationStack {
                 List(favorites) { fav in
@@ -171,9 +295,12 @@ public struct ProfileScreen: View {
                             container.playerManager.playTrack(match, queue: tracks)
                         }
                     } label: {
-                        VStack(alignment: .leading) {
-                            Text(fav.title).foregroundColor(SieloColors.cream)
-                            Text(fav.artist).font(.caption).foregroundColor(SieloColors.textSecondary)
+                        HStack(spacing: 12) {
+                            TrackArtworkView(title: fav.title, artist: fav.artist, urlString: fav.thumbnailUrl, size: 46, cornerRadius: 8)
+                            VStack(alignment: .leading) {
+                                Text(fav.title).foregroundColor(SieloColors.cream).lineLimit(1)
+                                Text(fav.artist).font(.caption).foregroundColor(SieloColors.textSecondary).lineLimit(1)
+                            }
                         }
                     }
                     .listRowBackground(SieloColors.oxfordBlue)
@@ -194,20 +321,94 @@ public struct ProfileScreen: View {
         }
     }
 
-    private func bentoCard(title: String, subtitle: String, icon: String, action: @escaping () -> Void) -> some View {
+    private func initialAvatar(name: String) -> some View {
+        Circle()
+            .fill(SieloColors.surfaceElevated)
+            .frame(width: 68, height: 68)
+            .overlay(
+                Text(String(name.prefix(1)).uppercased())
+                    .font(SieloTypography.headlineLarge)
+                    .foregroundColor(SieloColors.sand)
+            )
+    }
+
+    private func bentoCard(title: String, subtitle: String, icon: String, accent: Color, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 8) {
-                Image(systemName: icon).foregroundColor(SieloColors.sand).font(.title3)
+                Image(systemName: icon).foregroundColor(accent).font(.title3)
                 Text(title).font(SieloTypography.titleMedium).foregroundColor(SieloColors.cream)
                 Text(subtitle).font(SieloTypography.bodySmall).foregroundColor(SieloColors.textSecondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(14)
-            .background(SieloColors.oxfordBlue)
+            .background(
+                LinearGradient(colors: [accent.opacity(0.18), SieloColors.oxfordBlue], startPoint: .topLeading, endPoint: .bottomTrailing)
+            )
             .clipShape(RoundedRectangle(cornerRadius: 18))
             .overlay(RoundedRectangle(cornerRadius: 18).stroke(SieloColors.borderGlass, lineWidth: 1))
         }
         .buttonStyle(.plain)
+    }
+}
+
+private struct EditProfileSheet: View {
+    @ObservedObject var userManager: UserManager
+    @ObservedObject var cloudSyncManager: CloudSyncManager
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var name = ""
+    @State private var username = ""
+    @State private var bio = ""
+    @State private var status = ""
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Display Name") {
+                    TextField("Your name", text: $name)
+                }
+                Section("Username (@handle)") {
+                    TextField("username", text: $username)
+                        .textInputAutocapitalization(.never)
+                    if !status.isEmpty {
+                        Text(status).font(.caption).foregroundColor(SieloColors.sand)
+                    }
+                }
+                Section("Bio (160 chars)") {
+                    TextField("About your music taste...", text: $bio)
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(SieloColors.obsidianBlack)
+            .navigationTitle("Edit Profile")
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Save") {
+                        Task {
+                            if !username.isEmpty {
+                                let (ok, msg) = await userManager.checkUsernameAvailability(username)
+                                if !ok { status = msg; return }
+                                _ = await userManager.claimUsername(username)
+                            }
+                            if var user = userManager.currentUser {
+                                if !name.isEmpty { user.name = name }
+                                user.bio = String(bio.prefix(160))
+                                userManager.saveUser(user)
+                                await cloudSyncManager.backupAll(profile: user)
+                            }
+                            dismiss()
+                        }
+                    }
+                    .foregroundColor(SieloColors.sand)
+                }
+            }
+            .onAppear {
+                name = userManager.currentUser?.name ?? ""
+                username = userManager.currentUser?.username ?? ""
+                bio = userManager.currentUser?.bio ?? ""
+            }
+        }
     }
 }
 

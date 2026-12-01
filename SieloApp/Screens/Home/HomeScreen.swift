@@ -22,6 +22,9 @@ public struct HomeScreen: View {
     @State private var selectedActionTrack: SieloTrack?
     @State private var showUpdateAlert = false
     @State private var isLoading = false
+    @State private var isRefreshing = false
+    @State private var refreshRotation: Double = 0
+    @State private var refreshCycleIndex: Int = 0
     @StateObject private var updateManager = AppUpdateManager.shared
     @Environment(\.openURL) private var openURL
 
@@ -60,6 +63,23 @@ public struct HomeScreen: View {
                             .padding(.vertical, 6)
                             .background(SieloColors.sand)
                             .clipShape(Capsule())
+                        }
+                    }
+
+                    if isRefreshing {
+                        if let logoImg = UIImage(named: "ic_refresh_logo") {
+                            Image(uiImage: logoImg)
+                                .resizable()
+                                .frame(width: 28, height: 28)
+                                .clipShape(Circle())
+                                .rotationEffect(.degrees(refreshRotation))
+                                .onAppear {
+                                    withAnimation(.linear(duration: 0.8).repeatForever(autoreverses: false)) {
+                                        refreshRotation = 360
+                                    }
+                                }
+                        } else {
+                            ProgressView().tint(SieloColors.sand)
                         }
                     }
 
@@ -342,7 +362,10 @@ public struct HomeScreen: View {
         }
         .background(SieloColors.obsidianBlack.ignoresSafeArea())
         .refreshable {
-            await refreshHome()
+            refreshRotation = 0
+            isRefreshing = true
+            await refreshHome(rotateArtist: true)
+            isRefreshing = false
         }
         .sheet(item: $selectedActionTrack) { track in
             SongActionsSheet(track: track) { artistName in
@@ -421,7 +444,7 @@ public struct HomeScreen: View {
         return LinearGradient(colors: [pair.0, pair.1], startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 
-    private func refreshHome() async {
+    private func refreshHome(rotateArtist: Bool = false) async {
         isLoading = true
         defer { isLoading = false }
 
@@ -443,8 +466,12 @@ public struct HomeScreen: View {
                 .map { SieloTrack(id: $0.id, title: $0.title, artist: $0.artist, thumbnailUrl: $0.thumbnailUrl) }
         }
 
-        let seedArtists = container.userManager.getTopTasteArtists() + (container.userManager.currentUser?.favoriteArtists ?? [])
-        let seedQuery = seedArtists.first ?? "Arijit Singh"
+        let dbArtists = (try? await container.database.listeningHistory.getTopArtistsSnapshot(sinceMs: 0, limit: 10))?.map(\.artistName) ?? []
+        let seedPool = Array(Set(container.userManager.getTopTasteArtists() + (container.userManager.currentUser?.favoriteArtists ?? []) + dbArtists))
+        if rotateArtist && !seedPool.isEmpty {
+            refreshCycleIndex = (refreshCycleIndex + 1) % seedPool.count
+        }
+        let seedQuery = seedPool.isEmpty ? "Arijit Singh" : seedPool[refreshCycleIndex % seedPool.count]
         topArtistName = seedQuery
 
         async let searchRes = InnerTubeClient.shared.search(query: seedQuery)

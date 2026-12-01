@@ -175,43 +175,42 @@ public struct ArtistProfileScreen: View {
                     .padding(.horizontal, 16)
 
                 ForEach(songs) { track in
-                    Button {
+                    HStack(spacing: 12) {
+                        TrackArtworkView(title: track.title, artist: track.artist, urlString: track.thumbnailUrl, size: 50, cornerRadius: 10)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(track.title)
+                                .font(SieloTypography.titleSmall)
+                                .foregroundColor(SieloColors.cream)
+                                .lineLimit(1)
+                            Text(track.artist)
+                                .font(SieloTypography.bodySmall)
+                                .foregroundColor(SieloColors.textSecondary)
+                                .lineLimit(1)
+                        }
+                        Spacer()
+                        Text(track.formattedDuration)
+                            .font(SieloTypography.labelSmall)
+                            .foregroundColor(SieloColors.textMuted)
+                        Button {
+                            selectedActionTrack = track
+                        } label: {
+                            Image(systemName: "ellipsis")
+                                .foregroundColor(SieloColors.textSecondary)
+                                .padding(8)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(10)
+                    .background(SieloColors.oxfordBlue)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                    .contentShape(Rectangle())
+                    .onTapGesture {
                         container.playerManager.playArtistRadio(
                             artistName: artist.name,
                             tracks: songs,
                             startIndex: songs.firstIndex(where: { $0.id == track.id }) ?? 0
                         )
-                    } label: {
-                        HStack(spacing: 12) {
-                            TrackArtworkView(title: track.title, artist: track.artist, urlString: track.thumbnailUrl, size: 50, cornerRadius: 10)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(track.title)
-                                    .font(SieloTypography.titleSmall)
-                                    .foregroundColor(SieloColors.cream)
-                                    .lineLimit(1)
-                                Text(track.artist)
-                                    .font(SieloTypography.bodySmall)
-                                    .foregroundColor(SieloColors.textSecondary)
-                                    .lineLimit(1)
-                            }
-                            Spacer()
-                            Text(track.formattedDuration)
-                                .font(SieloTypography.labelSmall)
-                                .foregroundColor(SieloColors.textMuted)
-                            Button {
-                                selectedActionTrack = track
-                            } label: {
-                                Image(systemName: "ellipsis")
-                                    .foregroundColor(SieloColors.textSecondary)
-                                    .padding(6)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                        .padding(10)
-                        .background(SieloColors.oxfordBlue)
-                        .clipShape(RoundedRectangle(cornerRadius: 14))
                     }
-                    .buttonStyle(.plain)
                     .padding(.horizontal, 16)
                 }
             }
