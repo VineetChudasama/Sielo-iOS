@@ -217,4 +217,10 @@ public struct HourCount: Codable, FetchableRecord, Hashable, Sendable {
     public let hourOfDay: Int
     public let count: Int
     public let totalDurationMs: Int64
+
+    public init(hourOfDay: Int, count: Int, totalDurationMs: Int64 = 0) {
+        self.hourOfDay = hourOfDay
+        self.count = count
+        self.totalDurationMs = totalDurationMs
+    }
 }
