@@ -22,6 +22,7 @@ public final class UserManager: ObservableObject {
     @Published public private(set) var currentUser: UserProfile?
     @Published public var isAuthDialogOpen: Bool = false
     @Published public var isOnboardingOpen: Bool = false
+    @Published public var showConnectYouTubePrompt: Bool = false
     @Published public var trainingProgress: TrainingProgressState?
 
     public var database: SieloDatabase?
@@ -173,6 +174,9 @@ public final class UserManager: ObservableObject {
             isOnboardingOpen = true
         }
         await cloudSyncManager.restoreUserData(profile: profile)
+        if !isOnboardingOpen && profile.provider != .guest {
+            showConnectYouTubePrompt = true
+        }
     }
 
     public func signOut() async {
@@ -263,6 +267,9 @@ public final class UserManager: ObservableObject {
         user.hasCompletedOnboarding = true
         saveUser(user)
         isOnboardingOpen = false
+        if user.provider != .guest {
+            showConnectYouTubePrompt = true
+        }
         Task { await cloudSyncManager.backupAll(profile: user) }
     }
 

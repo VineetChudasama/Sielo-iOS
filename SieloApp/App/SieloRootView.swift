@@ -160,6 +160,13 @@ public struct SieloRootView: View {
         )) {
             NewUserOnboardingScreen(userManager: userManager)
         }
+        .sheet(isPresented: Binding(
+            get: { userManager.showConnectYouTubePrompt && !showLaunchReveal && !userManager.isAuthDialogOpen && !userManager.isOnboardingOpen },
+            set: { userManager.showConnectYouTubePrompt = $0 }
+        )) {
+            ConnectYouTubePromptSheet(userManager: userManager)
+                .presentationDetents([.medium])
+        }
         .onOpenURL { url in
             if GIDSignIn.sharedInstance.handle(url) { return }
             router.handleDeepLink(url)
@@ -222,5 +229,82 @@ public struct SieloRootView: View {
         case .openArtist(let name):
             router.push(.artistProfile(SieloArtist(id: name.lowercased(), name: name)), in: .home)
         }
+    }
+}
+
+private struct ConnectYouTubePromptSheet: View {
+    @EnvironmentObject private var container: SieloContainer
+    @ObservedObject var userManager: UserManager
+    @State private var isConnecting = false
+    @State private var statusMessage = ""
+
+    var body: some View {
+        VStack(spacing: 18) {
+            ZStack {
+                Circle()
+                    .fill(Color(hex: 0xFF4E45).opacity(0.18))
+                    .frame(width: 64, height: 64)
+                Image(systemName: "play.rectangle.fill")
+                    .font(.system(size: 28))
+                    .foregroundColor(Color(hex: 0xFF4E45))
+            }
+
+            Text("Connect YouTube & YT Music")
+                .font(SieloFont.sora(size: 20, weight: .bold))
+                .foregroundColor(SieloColors.cream)
+
+            Text("Import all playlists you created on YouTube & YouTube Music, your liked songs, and subscribed artists in one tap to personalize your recommendations.")
+                .font(SieloTypography.bodyMedium)
+                .foregroundColor(SieloColors.textSecondary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 8)
+
+            if !statusMessage.isEmpty {
+                Text(statusMessage)
+                    .font(SieloTypography.labelMedium)
+                    .foregroundColor(SieloColors.sageGreen)
+                    .multilineTextAlignment(.center)
+            }
+
+            Button {
+                Task {
+                    isConnecting = true
+                    do {
+                        let summary = try await YouTubeAccountImporter.shared.connectAndImport(
+                            userManager: userManager,
+                            playlistsRepo: container.playlistsRepository,
+                            database: container.database
+                        )
+                        statusMessage = "Imported \(summary.playlistsImported) playlists, \(summary.likedSongsImported) liked songs, \(summary.artistsAdded) artists!"
+                        try? await Task.sleep(nanoseconds: 1_200_000_000)
+                        userManager.showConnectYouTubePrompt = false
+                    } catch {
+                        statusMessage = error.localizedDescription
+                    }
+                    isConnecting = false
+                }
+            } label: {
+                HStack {
+                    if isConnecting { ProgressView().tint(SieloColors.obsidianBlack) }
+                    Text(isConnecting ? "Importing Playlists & Likes..." : "Connect YouTube & YT Music")
+                        .font(SieloFont.urbanist(size: 15, weight: .bold))
+                }
+                .foregroundColor(SieloColors.obsidianBlack)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 14)
+                .background(SieloColors.sand)
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+            }
+            .disabled(isConnecting)
+
+            Button("Maybe Later") {
+                userManager.showConnectYouTubePrompt = false
+            }
+            .font(SieloTypography.labelLarge)
+            .foregroundColor(SieloColors.textSecondary)
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(SieloColors.obsidianBlack.ignoresSafeArea())
     }
 }
