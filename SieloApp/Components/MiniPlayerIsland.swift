@@ -52,93 +52,105 @@ public struct MiniPlayerIsland: View {
                 }
                 .frame(height: 2.5)
 
-                HStack(spacing: 10) {
+                HStack(spacing: 0) {
                     Spacer().frame(width: 68)
 
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(playbackState.currentTrack?.title ?? "Not Playing")
-                            .font(SieloFont.urbanist(size: 14, weight: .semibold))
-                            .foregroundColor(SieloColors.cream)
-                            .lineLimit(1)
-
-                        Text(playbackState.currentTrack?.artist ?? "")
-                            .font(SieloFont.urbanist(size: 12, weight: .regular))
-                            .foregroundColor(SieloColors.textSecondary)
-                            .lineLimit(1)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                    // 5 Thumb Controls: Loop, Prev, Play/Pause, Next, Mute
-                    HStack(spacing: 8) {
-                        Button(action: onToggleLoop) {
-                            Image(systemName: playbackState.isLooping ? "repeat.1" : "repeat")
-                                .font(.system(size: 14, weight: .medium))
-                                .foregroundColor(playbackState.isLooping ? SieloColors.sand : SieloColors.textSecondary)
-                        }
-                        .buttonStyle(.plain)
-
-                        Button(action: onSkipPrevious) {
-                            Image(systemName: "backward.end.fill")
-                                .font(.system(size: 15))
+                    VStack(alignment: .leading, spacing: 8) {
+                        // Top Row: Title & Artist (full width)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(playbackState.currentTrack?.title ?? "Not Playing")
+                                .font(SieloFont.urbanist(size: 15, weight: .bold))
                                 .foregroundColor(SieloColors.cream)
-                        }
-                        .buttonStyle(.plain)
+                                .lineLimit(1)
 
-                        Button(action: onTogglePlay) {
-                            ZStack {
-                                Circle()
-                                    .fill(SieloColors.sand)
-                                    .frame(width: 34, height: 34)
-                                if playbackState.isBuffering {
-                                    ProgressView()
-                                        .progressViewStyle(.circular)
-                                        .tint(SieloColors.obsidianBlack)
-                                        .scaleEffect(0.75)
-                                } else {
-                                    Image(systemName: playbackState.isPlaying ? "pause.fill" : "play.fill")
-                                        .font(.system(size: 14, weight: .bold))
-                                        .foregroundColor(SieloColors.obsidianBlack)
+                            Text(playbackState.currentTrack?.artist ?? "")
+                                .font(SieloFont.urbanist(size: 12, weight: .regular))
+                                .foregroundColor(SieloColors.textSecondary)
+                                .lineLimit(1)
+                        }
+
+                        // Bottom Row: 5 Evenly-Spaced Controls matching Android
+                        HStack {
+                            Button(action: onToggleLoop) {
+                                Image(systemName: playbackState.isLooping ? "repeat.1" : "repeat")
+                                    .font(.system(size: 15, weight: .medium))
+                                    .foregroundColor(playbackState.isLooping ? SieloColors.sand : SieloColors.textSecondary)
+                            }
+                            .buttonStyle(.plain)
+
+                            Spacer()
+
+                            Button(action: onSkipPrevious) {
+                                Image(systemName: "backward.end.fill")
+                                    .font(.system(size: 16))
+                                    .foregroundColor(SieloColors.cream)
+                            }
+                            .buttonStyle(.plain)
+
+                            Spacer()
+
+                            Button(action: onTogglePlay) {
+                                ZStack {
+                                    Circle()
+                                        .fill(SieloColors.sand)
+                                        .frame(width: 40, height: 40)
+                                    if playbackState.isBuffering {
+                                        ProgressView()
+                                            .progressViewStyle(.circular)
+                                            .tint(SieloColors.obsidianBlack)
+                                            .scaleEffect(0.8)
+                                    } else {
+                                        Image(systemName: playbackState.isPlaying ? "pause.fill" : "play.fill")
+                                            .font(.system(size: 15, weight: .bold))
+                                            .foregroundColor(SieloColors.obsidianBlack)
+                                            .offset(x: playbackState.isPlaying ? 0 : 1)
+                                    }
                                 }
                             }
-                        }
-                        .buttonStyle(.plain)
+                            .buttonStyle(.plain)
 
-                        Button(action: onSkipNext) {
-                            Image(systemName: "forward.end.fill")
-                                .font(.system(size: 15))
-                                .foregroundColor(SieloColors.cream)
-                        }
-                        .buttonStyle(.plain)
+                            Spacer()
 
-                        Button(action: onToggleMute) {
-                            Image(systemName: playbackState.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                                .font(.system(size: 14))
-                                .foregroundColor(playbackState.isMuted ? SieloColors.sand : SieloColors.textSecondary)
+                            Button(action: onSkipNext) {
+                                Image(systemName: "forward.end.fill")
+                                    .font(.system(size: 16))
+                                    .foregroundColor(SieloColors.cream)
+                            }
+                            .buttonStyle(.plain)
+
+                            Spacer()
+
+                            Button(action: onToggleMute) {
+                                Image(systemName: playbackState.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                                    .font(.system(size: 15))
+                                    .foregroundColor(playbackState.isMuted ? SieloColors.sand : SieloColors.textSecondary)
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
-                    .padding(.trailing, 12)
+                    .padding(.leading, 6)
+                    .padding(.trailing, 16)
+                    .padding(.vertical, 10)
                 }
-                .padding(.vertical, 10)
             }
             .background(SieloColors.oxfordBlue.opacity(0.97))
-            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
                     .stroke(SieloColors.borderGlass, lineWidth: 1)
             )
-            .padding(.leading, 42)
+            .padding(.leading, 44)
             .contentShape(Rectangle())
             .onTapGesture(perform: onTap)
 
-            // Left Z-Index 2 Rotating Vinyl Disc
+            // Left Z-Index 2 Rotating Vinyl Disc (104pt matching Android overlap)
             ZStack {
                 Circle()
                     .fill(SieloColors.obsidianBlack)
-                    .frame(width: 82, height: 82)
+                    .frame(width: 104, height: 104)
                     .overlay(
                         Circle()
-                            .stroke(SieloColors.slateBlue.opacity(0.6), lineWidth: 1.5)
+                            .stroke(SieloColors.slateBlue.opacity(0.65), lineWidth: 1.5)
                     )
 
                 if let urlString = playbackState.currentTrack?.thumbnailUrl, let url = URL(string: urlString) {
@@ -151,12 +163,12 @@ public struct MiniPlayerIsland: View {
                             Circle().fill(SieloColors.surfaceElevated)
                         }
                     }
-                    .frame(width: 72, height: 72)
+                    .frame(width: 94, height: 94)
                     .clipShape(Circle())
                 } else {
                     Circle()
                         .fill(SieloColors.surfaceElevated)
-                        .frame(width: 72, height: 72)
+                        .frame(width: 94, height: 94)
                         .overlay(
                             Image(systemName: "music.note")
                                 .foregroundColor(SieloColors.sand)
@@ -166,8 +178,8 @@ public struct MiniPlayerIsland: View {
                 // Spindle center hole
                 Circle()
                     .fill(SieloColors.obsidianBlack)
-                    .frame(width: 14, height: 14)
-                    .overlay(Circle().stroke(SieloColors.sand.opacity(0.7), lineWidth: 1.5))
+                    .frame(width: 16, height: 16)
+                    .overlay(Circle().stroke(SieloColors.sand.opacity(0.75), lineWidth: 1.5))
             }
             .rotationEffect(.degrees(vinylAngle))
             .onTapGesture(perform: onTap)

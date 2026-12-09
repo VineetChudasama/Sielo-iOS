@@ -199,110 +199,78 @@ public struct HomeScreen: View {
                     }
                 }
 
-                // Section 4: Your playlists / Curated For You
-                VStack(alignment: .leading, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Your playlists")
-                            .font(SieloFont.urbanist(size: 13, weight: .medium))
-                            .foregroundColor(SieloColors.textSecondary)
-                        Text("Curated For You")
-                            .font(SieloFont.sora(size: 22, weight: .bold))
-                            .foregroundColor(SieloColors.sand)
-                    }
+                // Section 4: Your playlists / Curated For You (only real non-empty data)
+                let nonEmptyPlaylists = playlistsRepo.playlists.filter { !$0.tracks.isEmpty }
+                if likedCount > 0 || !nonEmptyPlaylists.isEmpty {
+                    VStack(alignment: .leading, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Your playlists")
+                                .font(SieloFont.urbanist(size: 13, weight: .medium))
+                                .foregroundColor(SieloColors.textSecondary)
+                            Text("Curated For You")
+                                .font(SieloFont.sora(size: 22, weight: .bold))
+                                .foregroundColor(SieloColors.sand)
+                        }
 
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        LazyHStack(spacing: 14) {
-                            // Import Bento Card
-                            Button {
-                                router.selectTab(.profile)
-                                router.push(.userPlaylists, in: .profile)
-                            } label: {
-                                VStack(alignment: .leading, spacing: 8) {
-                                    RoundedRectangle(cornerRadius: 16)
-                                        .fill(
-                                            LinearGradient(
-                                                colors: [SieloColors.sand.opacity(0.28), SieloColors.oxfordBlue],
-                                                startPoint: .topLeading,
-                                                endPoint: .bottomTrailing
-                                            )
-                                        )
-                                        .frame(width: 136, height: 136)
-                                        .overlay(
-                                            VStack(spacing: 6) {
-                                                Image(systemName: "square.and.arrow.down.fill")
-                                                    .font(.title)
-                                                    .foregroundColor(SieloColors.sand)
-                                                Text("Import")
-                                                    .font(SieloTypography.labelMedium)
-                                                    .foregroundColor(SieloColors.cream)
-                                            }
-                                        )
-                                    Text("Import Playlist")
-                                        .font(SieloTypography.titleSmall)
-                                        .foregroundColor(SieloColors.cream)
-                                        .lineLimit(1)
-                                    Text("Spotify & YouTube")
-                                        .font(SieloTypography.bodySmall)
-                                        .foregroundColor(SieloColors.textSecondary)
-                                }
-                                .frame(width: 136)
-                            }
-                            .buttonStyle(.plain)
-
-                            // Liked Songs Card
-                            Button {
-                                router.selectTab(.profile)
-                            } label: {
-                                VStack(alignment: .leading, spacing: 8) {
-                                    RoundedRectangle(cornerRadius: 16)
-                                        .fill(
-                                            LinearGradient(
-                                                colors: [Color(hex: 0x5C2A3E), SieloColors.oxfordBlue],
-                                                startPoint: .topLeading,
-                                                endPoint: .bottomTrailing
-                                            )
-                                        )
-                                        .frame(width: 136, height: 136)
-                                        .overlay(
-                                            Image(systemName: "heart.fill")
-                                                .font(.largeTitle)
-                                                .foregroundColor(SieloColors.sand)
-                                        )
-                                    Text("Liked Songs")
-                                        .font(SieloTypography.titleSmall)
-                                        .foregroundColor(SieloColors.cream)
-                                        .lineLimit(1)
-                                    Text("\(likedCount) favorites")
-                                        .font(SieloTypography.bodySmall)
-                                        .foregroundColor(SieloColors.textSecondary)
-                                }
-                                .frame(width: 136)
-                            }
-                            .buttonStyle(.plain)
-
-                            ForEach(playlistsRepo.playlists) { playlist in
-                                Button {
-                                    router.push(.playlistDetail(id: playlist.id, title: playlist.title))
-                                } label: {
-                                    VStack(alignment: .leading, spacing: 8) {
-                                        TrackArtworkView(
-                                            title: playlist.title,
-                                            artist: "",
-                                            urlString: playlist.coverUrl,
-                                            size: 136,
-                                            cornerRadius: 16
-                                        )
-                                        Text(playlist.title)
-                                            .font(SieloTypography.titleSmall)
-                                            .foregroundColor(SieloColors.cream)
-                                            .lineLimit(1)
-                                        Text("\(playlist.tracks.count) tracks")
-                                            .font(SieloTypography.bodySmall)
-                                            .foregroundColor(SieloColors.textSecondary)
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            LazyHStack(spacing: 14) {
+                                // Liked Songs Card (only if user has liked songs)
+                                if likedCount > 0 {
+                                    Button {
+                                        router.selectTab(.profile)
+                                    } label: {
+                                        VStack(alignment: .leading, spacing: 8) {
+                                            RoundedRectangle(cornerRadius: 16)
+                                                .fill(
+                                                    LinearGradient(
+                                                        colors: [Color(hex: 0x5C2A3E), SieloColors.oxfordBlue],
+                                                        startPoint: .topLeading,
+                                                        endPoint: .bottomTrailing
+                                                    )
+                                                )
+                                                .frame(width: 136, height: 136)
+                                                .overlay(
+                                                    Image(systemName: "heart.fill")
+                                                        .font(.largeTitle)
+                                                        .foregroundColor(SieloColors.sand)
+                                                )
+                                            Text("Liked Songs")
+                                                .font(SieloTypography.titleSmall)
+                                                .foregroundColor(SieloColors.cream)
+                                                .lineLimit(1)
+                                            Text("\(likedCount) favorites")
+                                                .font(SieloTypography.bodySmall)
+                                                .foregroundColor(SieloColors.textSecondary)
+                                        }
+                                        .frame(width: 136)
                                     }
-                                    .frame(width: 136)
+                                    .buttonStyle(.plain)
                                 }
-                                .buttonStyle(.plain)
+
+                                ForEach(nonEmptyPlaylists) { playlist in
+                                    Button {
+                                        router.push(.playlistDetail(id: playlist.id, title: playlist.title))
+                                    } label: {
+                                        VStack(alignment: .leading, spacing: 8) {
+                                            TrackArtworkView(
+                                                title: playlist.title,
+                                                artist: "",
+                                                urlString: playlist.coverUrl,
+                                                size: 136,
+                                                cornerRadius: 16
+                                            )
+                                            Text(playlist.title)
+                                                .font(SieloTypography.titleSmall)
+                                                .foregroundColor(SieloColors.cream)
+                                                .lineLimit(1)
+                                            Text("\(playlist.tracks.count) tracks")
+                                                .font(SieloTypography.bodySmall)
+                                                .foregroundColor(SieloColors.textSecondary)
+                                        }
+                                        .frame(width: 136)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
                             }
                         }
                     }
@@ -502,8 +470,8 @@ public struct HomeScreen: View {
         topArtistName = seedQuery
 
         async let searchRes = InnerTubeClient.shared.search(query: seedQuery)
-        async let artistsRes = InnerTubeClient.shared.searchArtists(query: seedQuery)
+        async let relatedRes = ArtistMetadataResolver.shared.resolveRelatedArtists(artistName: seedQuery)
         songsForYou = TrackMatchValidator.filterAuthenticTracks(await searchRes.tracks)
-        similarArtists = Array(TrackMatchValidator.filterFakeAndDuplicateArtists(await artistsRes).prefix(10))
+        similarArtists = Array(TrackMatchValidator.filterFakeAndDuplicateArtists(await relatedRes).prefix(10))
     }
 }

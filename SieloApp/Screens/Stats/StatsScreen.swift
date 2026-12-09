@@ -153,21 +153,23 @@ public struct StatsScreen: View {
                 // When You Listen (Circadian Flow)
                 WhenYouListenCard(hourCounts: hourCounts)
 
-                // Top Artists
+                // Top Artists (single artist per row + ArtistAvatarView)
                 if !topArtists.isEmpty {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Top Artists")
                             .font(SieloTypography.headlineSmall)
                             .foregroundColor(SieloColors.cream)
                         ForEach(Array(topArtists.enumerated()), id: \.offset) { idx, artist in
-                            HStack {
+                            HStack(spacing: 12) {
                                 Text("#\(idx + 1)")
                                     .font(SieloTypography.titleSmall)
                                     .foregroundColor(SieloColors.sand)
-                                    .frame(width: 28, alignment: .leading)
+                                    .frame(width: 26, alignment: .leading)
+                                ArtistAvatarView(name: artist.artistName, imageUrl: nil, size: 40)
                                 Text(artist.artistName)
                                     .font(SieloTypography.bodyLarge)
                                     .foregroundColor(SieloColors.cream)
+                                    .lineLimit(1)
                                 Spacer()
                                 Text("\(artist.playCount) plays")
                                     .font(SieloTypography.labelMedium)
@@ -181,18 +183,19 @@ public struct StatsScreen: View {
                     .clipShape(RoundedRectangle(cornerRadius: 20))
                 }
 
-                // Top Songs
+                // Top Songs (with TrackArtworkView)
                 if !topSongs.isEmpty {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("On Heavy Repeat")
                             .font(SieloTypography.headlineSmall)
                             .foregroundColor(SieloColors.cream)
                         ForEach(Array(topSongs.prefix(10).enumerated()), id: \.offset) { idx, song in
-                            HStack {
+                            HStack(spacing: 12) {
                                 Text("#\(idx + 1)")
                                     .font(SieloTypography.titleSmall)
                                     .foregroundColor(SieloColors.sand)
-                                    .frame(width: 28, alignment: .leading)
+                                    .frame(width: 26, alignment: .leading)
+                                TrackArtworkView(title: song.songTitle, artist: song.artistName, urlString: song.thumbnailUrl, size: 44, cornerRadius: 8)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(song.songTitle)
                                         .font(SieloTypography.bodyLarge)
@@ -260,7 +263,32 @@ public struct StatsScreen: View {
         async let history = (try? await dao.getAllHistoryList(limit: 500)) ?? []
 
         let hist = (await history).filter { $0.timestampMs >= sinceMs && $0.durationPlayedMs >= 5000 }
-        self.topArtists = await artists
+        let rawArtists = await artists
+        // Split multi-artist credits so each Top Artist row has a single artist name
+        var singleArtistCounts: [String: (name: String, count: Int, duration: Int64)] = [:]
+        for item in rawArtists {
+            let parts = item.artistName
+                .replacingOccurrences(of: " feat. ", with: ",", options: .caseInsensitive)
+                .replacingOccurrences(of: " ft. ", with: ",", options: .caseInsensitive)
+                .replacingOccurrences(of: " & ", with: ",")
+                .components(separatedBy: ",")
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+            for p in (parts.isEmpty ? [item.artistName] : parts) {
+                let key = p.lowercased()
+                let existing = singleArtistCounts[key]
+                singleArtistCounts[key] = (
+                    name: existing?.name ?? p,
+                    count: (existing?.count ?? 0) + item.playCount,
+                    duration: (existing?.duration ?? 0) + item.totalDurationMs
+                )
+            }
+        }
+        self.topArtists = singleArtistCounts.values
+            .sorted { $0.count > $1.count }
+            .prefix(10)
+            .map { ArtistStat(artistName: $0.name, playCount: $0.count, totalDurationMs: $0.duration) }
+
         self.topSongs = await songs
         self.streamHistory = hist
         self.streamCount = hist.count
@@ -286,11 +314,17 @@ private struct MusicUniverseHeroView: View {
         let color: Color
     }
 
+    private let orbits: [(rx: CGFloat, ry: CGFloat, strokeOpacity: Double)] = [
+        (108, 32, 0.34),
+        (140, 44, 0.28)
+    ]
+
+    // 2 rings, 2 pearls per ring placed 180° (.pi) apart at identical orbit speed so they never overlap
     private let pearls: [OrbitPearl] = [
-        OrbitPearl(phaseOffset: 0.0, speed: 0.85, radiusX: 118, radiusY: 36, size: 11, color: SieloColors.sand),
-        OrbitPearl(phaseOffset: .pi * 0.5, speed: 0.65, radiusX: 134, radiusY: 42, size: 9, color: SieloColors.sageGreen),
-        OrbitPearl(phaseOffset: .pi, speed: 1.05, radiusX: 104, radiusY: 30, size: 8, color: SieloColors.cream),
-        OrbitPearl(phaseOffset: .pi * 1.5, speed: 0.75, radiusX: 146, radiusY: 46, size: 10, color: SieloColors.slateBlue)
+        OrbitPearl(phaseOffset: 0.0, speed: 0.72, radiusX: 108, radiusY: 32, size: 10, color: SieloColors.sand),
+        OrbitPearl(phaseOffset: .pi, speed: 0.72, radiusX: 108, radiusY: 32, size: 8, color: SieloColors.cream),
+        OrbitPearl(phaseOffset: .pi * 0.5, speed: 0.52, radiusX: 140, radiusY: 44, size: 9, color: SieloColors.sageGreen),
+        OrbitPearl(phaseOffset: .pi * 1.5, speed: 0.52, radiusX: 140, radiusY: 44, size: 9, color: SieloColors.slateBlue)
     ]
 
     var body: some View {
@@ -307,7 +341,7 @@ private struct MusicUniverseHeroView: View {
                     Circle()
                         .fill(
                             RadialGradient(
-                                colors: [SieloColors.sand.opacity(0.22), SieloColors.slateBlue.opacity(0.08), .clear],
+                                colors: [SieloColors.sand.opacity(0.20), SieloColors.slateBlue.opacity(0.08), .clear],
                                 center: .center,
                                 startRadius: 10,
                                 endRadius: 115
@@ -315,11 +349,11 @@ private struct MusicUniverseHeroView: View {
                         )
                         .frame(width: 230, height: 230)
 
-                    // Tilted orbital ring paths
-                    ForEach(0..<pearls.count, id: \.self) { i in
+                    // Only 2 tilted orbital ring paths matching Android
+                    ForEach(0..<orbits.count, id: \.self) { i in
                         Ellipse()
-                            .stroke(SieloColors.slateBlue.opacity(0.32), lineWidth: 1)
-                            .frame(width: pearls[i].radiusX * 2, height: pearls[i].radiusY * 2)
+                            .stroke(SieloColors.slateBlue.opacity(orbits[i].strokeOpacity), lineWidth: 1)
+                            .frame(width: orbits[i].rx * 2, height: orbits[i].ry * 2)
                             .rotationEffect(.degrees(-22))
                     }
 

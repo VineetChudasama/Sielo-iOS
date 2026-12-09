@@ -327,16 +327,6 @@ public struct ProfileScreen: View {
             .padding(.bottom, 160)
         }
         .background(SieloColors.obsidianBlack.ignoresSafeArea())
-        .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                Button { router.push(.userPlaylists, in: .profile) } label: {
-                    Image(systemName: "music.note.list").foregroundColor(SieloColors.cream)
-                }
-                Button { router.push(.settings, in: .profile) } label: {
-                    Image(systemName: "gearshape.fill").foregroundColor(SieloColors.cream)
-                }
-            }
-        }
         .sheet(isPresented: $showEditProfile) {
             EditProfileSheet(userManager: userManager, cloudSyncManager: container.cloudSyncManager)
         }
@@ -542,11 +532,18 @@ public struct SettingsScreen: View {
                 }
             }
 
-            Section("Storage, Appearance & Privacy") {
+            Section("Storage, Appearance & Echo") {
                 NavigationLink("Downloads & Storage (\(settings.cacheSizeFormatted))") {
                     Form {
+                        Picker("Download Quality", selection: Binding(get: { settings.downloadQuality }, set: { settings.downloadQuality = $0 })) {
+                            Text("High (320kbps)").tag("High (320kbps)")
+                            Text("Medium (160kbps)").tag("Medium (160kbps)")
+                            Text("Low (96kbps)").tag("Low (96kbps)")
+                        }
                         Toggle("Download on Wi-Fi Only", isOn: Binding(get: { settings.downloadWifiOnly }, set: { settings.downloadWifiOnly = $0 }))
                         Toggle("Auto-Sync Imported Playlists", isOn: Binding(get: { settings.playlistAutoSyncEnabled }, set: { settings.playlistAutoSyncEnabled = $0 }))
+                        Toggle("Sync Playlists on Wi-Fi Only", isOn: Binding(get: { settings.playlistSyncWifiOnly }, set: { settings.playlistSyncWifiOnly = $0 }))
+                        Stepper("Sync Interval: \(settings.playlistAutoSyncIntervalHours)h", value: Binding(get: { settings.playlistAutoSyncIntervalHours }, set: { settings.playlistAutoSyncIntervalHours = $0 }), in: 1...48)
                         Button("Clear Offline Cache", role: .destructive) { settings.clearCache() }
                     }
                     .scrollContentBackground(.hidden).background(SieloColors.obsidianBlack)
@@ -556,9 +553,20 @@ public struct SettingsScreen: View {
                     Form {
                         Toggle("OLED Dark Theme", isOn: Binding(get: { settings.oledDarkTheme }, set: { settings.oledDarkTheme = $0 }))
                         Toggle("Dynamic Artwork Tint", isOn: Binding(get: { settings.dynamicArtworkTint }, set: { settings.dynamicArtworkTint = $0 }))
+                        Toggle("High-FPS Visuals (120Hz)", isOn: Binding(get: { settings.highFpsVisuals }, set: { settings.highFpsVisuals = $0 }))
                     }
                     .scrollContentBackground(.hidden).background(SieloColors.obsidianBlack)
                     .navigationTitle("Appearance")
+                }
+                NavigationLink("Echo & Notifications") {
+                    Form {
+                        Toggle("Playback Notifications", isOn: Binding(get: { settings.notificationsPlayback }, set: { settings.notificationsPlayback = $0 }))
+                        Toggle("Echo Room Notifications", isOn: Binding(get: { settings.notificationsListenTogether }, set: { settings.notificationsListenTogether = $0 }))
+                        Toggle("Allow Room Invites", isOn: Binding(get: { settings.allowRoomInvites }, set: { settings.allowRoomInvites = $0 }))
+                        Toggle("Auto-Rejoin Last Echo Room", isOn: Binding(get: { settings.autoRejoinSession }, set: { settings.autoRejoinSession = $0 }))
+                    }
+                    .scrollContentBackground(.hidden).background(SieloColors.obsidianBlack)
+                    .navigationTitle("Echo & Notifications")
                 }
                 NavigationLink("Privacy & Recommendations") {
                     Form {
@@ -569,7 +577,20 @@ public struct SettingsScreen: View {
                                 Task { await container.eventDispatcher.setPrivateListening(val) }
                             }
                         ))
+                        Picker("Recommendation Diversity", selection: Binding(get: { settings.recommendationDiversity }, set: { settings.recommendationDiversity = $0 })) {
+                            Text("Familiar").tag("Familiar")
+                            Text("Balanced").tag("Balanced")
+                            Text("Discovery").tag("Discovery")
+                        }
                         Toggle("Prioritize Followed Artists", isOn: Binding(get: { settings.prioritizeFollowedArtists }, set: { settings.prioritizeFollowedArtists = $0 }))
+                        Button("Sync Profile & Library to Cloud") {
+                            Task { await container.cloudSyncManager.syncNow(userManager: container.userManager) }
+                        }
+                        .foregroundColor(SieloColors.sand)
+                        Button("Re-run Music Taste Onboarding") {
+                            container.userManager.isOnboardingOpen = true
+                        }
+                        .foregroundColor(SieloColors.sageGreen)
                     }
                     .scrollContentBackground(.hidden).background(SieloColors.obsidianBlack)
                     .navigationTitle("Privacy & Recommendations")

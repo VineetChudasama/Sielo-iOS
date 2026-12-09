@@ -16,6 +16,7 @@ public struct ArtistProfileScreen: View {
     @State private var selectedTab = 0 // 0: Music, 1: About, 2: Similar Artists
     @State private var selectedActionTrack: SieloTrack?
     @State private var isBioExpanded = false
+    @State private var shareURLToPresent: URL?
 
     public init(artist: SieloArtist) {
         self.artist = artist
@@ -102,7 +103,9 @@ public struct ArtistProfileScreen: View {
                     }
 
                     if let shareURL = artistShareURL() {
-                        ShareLink(item: shareURL) {
+                        Button {
+                            shareURLToPresent = shareURL
+                        } label: {
                             Image(systemName: "square.and.arrow.up")
                                 .foregroundColor(SieloColors.cream)
                                 .padding(10)
@@ -148,6 +151,14 @@ public struct ArtistProfileScreen: View {
         .sheet(item: $selectedActionTrack) { track in
             SongActionsSheet(track: track) { _ in }
         }
+        .sheet(isPresented: Binding(
+            get: { shareURLToPresent != nil },
+            set: { if !$0 { shareURLToPresent = nil } }
+        )) {
+            if let url = shareURLToPresent {
+                ActivityShareSheet(items: [url])
+            }
+        }
         .task(id: artist.name) {
             isLoading = true
             if var loaded = await MusicMetadataRepository.shared.getArtistDetails(artist.name) {
@@ -174,7 +185,7 @@ public struct ArtistProfileScreen: View {
                     .foregroundColor(SieloColors.cream)
                     .padding(.horizontal, 16)
 
-                ForEach(songs) { track in
+                ForEach(Array(songs.enumerated()), id: \.offset) { idx, track in
                     HStack(spacing: 12) {
                         TrackArtworkView(title: track.title, artist: track.artist, urlString: track.thumbnailUrl, size: 50, cornerRadius: 10)
                         VStack(alignment: .leading, spacing: 2) {
@@ -208,7 +219,7 @@ public struct ArtistProfileScreen: View {
                         container.playerManager.playArtistRadio(
                             artistName: artist.name,
                             tracks: songs,
-                            startIndex: songs.firstIndex(where: { $0.id == track.id }) ?? 0
+                            startIndex: idx
                         )
                     }
                     .padding(.horizontal, 16)
@@ -256,7 +267,7 @@ public struct ArtistProfileScreen: View {
                 .padding(.horizontal, 16)
         } else {
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 14) {
-                ForEach(sim) { item in
+                ForEach(Array(sim.enumerated()), id: \.offset) { _, item in
                     VStack(spacing: 6) {
                         ArtistAvatarView(name: item.name, imageUrl: item.imageUrl, size: 78)
                         Text(item.name)
@@ -275,6 +286,16 @@ public struct ArtistProfileScreen: View {
         comps?.queryItems = [URLQueryItem(name: "name", value: artist.name)]
         return comps?.url
     }
+}
+
+private struct ActivityShareSheet: UIViewControllerRepresentable {
+    let items: [Any]
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
 }
 
 // MARK: - Genre / Category Detail Screen
@@ -313,6 +334,14 @@ public struct GenreOrCategoryDetailScreen: View {
         .navigationTitle(title)
         .sheet(item: $selectedActionTrack) { track in
             SongActionsSheet(track: track) { _ in }
+        }
+        .sheet(isPresented: Binding(
+            get: { shareURLToPresent != nil },
+            set: { if !$0 { shareURLToPresent = nil } }
+        )) {
+            if let url = shareURLToPresent {
+                ActivityShareSheet(items: [url])
+            }
         }
         .overlay {
             if isLoading { ProgressView().tint(SieloColors.sand) }

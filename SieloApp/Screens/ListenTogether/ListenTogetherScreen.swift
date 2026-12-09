@@ -52,7 +52,7 @@ public struct ListenTogetherScreen: View {
                 // Header matching Android: "Listen Together" + subtitle + Shield circle
                 HStack(alignment: .center) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Listen Together")
+                        Text("Echo")
                             .font(SieloFont.sora(size: 28, weight: .bold))
                             .foregroundColor(SieloColors.cream)
                         Text("Synchronized audio streaming with friends")
@@ -111,9 +111,16 @@ public struct ListenTogetherScreen: View {
                                 .fill(SieloColors.surfaceElevated)
                                 .frame(width: 54, height: 54)
                                 .overlay(Circle().stroke(SieloColors.borderGlass, lineWidth: 1))
-                            Image(systemName: "headphones")
-                                .font(.system(size: 22, weight: .semibold))
-                                .foregroundColor(SieloColors.cream)
+                            if let echoImg = UIImage(named: "ic_echo_active") {
+                                Image(uiImage: echoImg)
+                                    .resizable()
+                                    .scaledToFit()
+                                    .frame(width: 30, height: 30)
+                            } else {
+                                Image(systemName: "headphones")
+                                    .font(.system(size: 22, weight: .semibold))
+                                    .foregroundColor(SieloColors.cream)
+                            }
                         }
                         VStack(alignment: .leading, spacing: 3) {
                             Text("Start a Live Session")

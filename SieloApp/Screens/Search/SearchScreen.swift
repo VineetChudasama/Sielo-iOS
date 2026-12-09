@@ -432,6 +432,7 @@ public struct TrackArtworkView: View {
     let cornerRadius: CGFloat
 
     @State private var resolvedUrl: String?
+    @State private var failedOriginalUrl: Bool = false
 
     public init(title: String, artist: String, urlString: String?, size: CGFloat, cornerRadius: CGFloat = 10) {
         self.title = title
@@ -442,13 +443,23 @@ public struct TrackArtworkView: View {
     }
 
     public var body: some View {
-        let activeUrl = (resolvedUrl ?? urlString).flatMap(URL.init)
+        let rawStr = failedOriginalUrl ? resolvedUrl : (resolvedUrl ?? urlString)
+        let normalizedStr = rawStr?.replacingOccurrences(of: "http://", with: "https://")
+        let activeUrl = normalizedStr.flatMap(URL.init)
         Group {
             if let activeUrl {
                 AsyncImage(url: activeUrl) { phase in
-                    if case .success(let img) = phase {
+                    switch phase {
+                    case .success(let img):
                         img.resizable().scaledToFill()
-                    } else {
+                    case .failure:
+                        placeholder
+                            .onAppear {
+                                if !failedOriginalUrl {
+                                    failedOriginalUrl = true
+                                }
+                            }
+                    default:
                         placeholder
                     }
                 }
@@ -458,9 +469,11 @@ public struct TrackArtworkView: View {
         }
         .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-        .task(id: "\(title)|\(artist)") {
-            if urlString == nil || urlString?.isEmpty == true {
-                resolvedUrl = await JioSaavnSongArtworkResolver.shared.resolveArtwork(title: title, artist: artist)
+        .task(id: "\(title)|\(artist)|\(failedOriginalUrl)") {
+            if urlString == nil || urlString?.isEmpty == true || failedOriginalUrl {
+                if let fallback = await JioSaavnSongArtworkResolver.shared.resolveArtwork(title: title, artist: artist) {
+                    resolvedUrl = fallback
+                }
             }
         }
     }

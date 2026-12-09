@@ -27,42 +27,68 @@ public actor JioSaavnSongArtworkResolver {
     private var cache: [String: String] = [:]
     private let session = URLSession.shared
 
+    private func cleanQuery(_ text: String) -> String {
+        text
+            .replacingOccurrences(of: "\\([^)]*\\)|\\[[^\\]]*\\]", with: " ", options: .regularExpression)
+            .replacingOccurrences(of: "\\b(feat\\.|ft\\.|official|video|audio|lyrics|acoustic|remix)\\b", with: " ", options: [.regularExpression, .caseInsensitive])
+            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func queryEncode(_ s: String) -> String {
+        var allowed = CharacterSet.urlQueryAllowed
+        allowed.remove(charactersIn: "&+=?")
+        return s.addingPercentEncoding(withAllowedCharacters: allowed) ?? s
+    }
+
     public func resolveArtwork(title: String, artist: String) async -> String? {
         let key = "\(title.lowercased())::\(artist.lowercased())"
         if let cached = cache[key] { return cached }
 
-        // 1. JioSaavn
-        let q = "\(title) \(artist)".addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? title
-        if let url = URL(string: "https://www.jiosaavn.com/api.php?__call=search.getResults&q=\(q)&api_version=4&_format=json&_marker=0&n=5"),
-           let (data, _) = try? await session.data(from: url),
-           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-           let results = json["results"] as? [[String: Any]],
-           let img = (results.first?["image"] as? String)?
-            .replacingOccurrences(of: "150x150", with: "500x500")
-            .replacingOccurrences(of: "http://", with: "https://") {
-            cache[key] = img
-            return img
-        }
+        let cleanedTitle = cleanQuery(title)
+        let primaryArtist = artist.components(separatedBy: CharacterSet(charactersIn: ",&")).first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? artist
+        let rawQueries = ["\(cleanedTitle) \(primaryArtist)", cleanedTitle].filter { !$0.isEmpty }
 
-        // 2. iTunes Search API (600x600)
-        if let itunesUrl = URL(string: "https://itunes.apple.com/search?term=\(q)&entity=song&limit=3"),
-           let (data, _) = try? await session.data(from: itunesUrl),
-           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-           let results = json["results"] as? [[String: Any]],
-           let art = (results.first?["artworkUrl100"] as? String)?.replacingOccurrences(of: "100x100", with: "600x600") {
-            cache[key] = art
-            return art
-        }
+        for rawQ in rawQueries {
+            let q = queryEncode(rawQ)
 
-        // 3. Deezer
-        if let dzUrl = URL(string: "https://api.deezer.com/search?q=\(q)&limit=3"),
-           let (data, _) = try? await session.data(from: dzUrl),
-           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-           let dataArr = json["data"] as? [[String: Any]],
-           let album = dataArr.first?["album"] as? [String: Any],
-           let cover = (album["cover_xl"] as? String) ?? (album["cover_big"] as? String) {
-            cache[key] = cover
-            return cover
+            // 1. JioSaavn
+            if let url = URL(string: "https://www.jiosaavn.com/api.php?__call=search.getResults&q=\(q)&api_version=4&_format=json&_marker=0&n=5"),
+               let (data, _) = try? await session.data(from: url),
+               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let results = json["results"] as? [[String: Any]],
+               let img = (results.first?["image"] as? String)?
+                .replacingOccurrences(of: "150x150", with: "500x500")
+                .replacingOccurrences(of: "http://", with: "https://"),
+               !img.isEmpty {
+                cache[key] = img
+                return img
+            }
+
+            // 2. iTunes Search API (600x600)
+            if let itunesUrl = URL(string: "https://itunes.apple.com/search?term=\(q)&entity=song&limit=3"),
+               let (data, _) = try? await session.data(from: itunesUrl),
+               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let results = json["results"] as? [[String: Any]],
+               let art = (results.first?["artworkUrl100"] as? String)?
+                .replacingOccurrences(of: "100x100", with: "600x600")
+                .replacingOccurrences(of: "http://", with: "https://"),
+               !art.isEmpty {
+                cache[key] = art
+                return art
+            }
+
+            // 3. Deezer
+            if let dzUrl = URL(string: "https://api.deezer.com/search?q=\(q)&limit=3"),
+               let (data, _) = try? await session.data(from: dzUrl),
+               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let dataArr = json["data"] as? [[String: Any]],
+               let album = dataArr.first?["album"] as? [String: Any],
+               let cover = ((album["cover_xl"] as? String) ?? (album["cover_big"] as? String))?.replacingOccurrences(of: "http://", with: "https://"),
+               !cover.isEmpty {
+                cache[key] = cover
+                return cover
+            }
         }
 
         return nil
@@ -205,6 +231,39 @@ public actor ArtistMetadataResolver {
         walk(json)
         return foundUrl
     }
+
+    public func resolveRelatedArtists(artistName: String) async -> [SieloArtist] {
+        let trimmed = artistName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+        var allowed = CharacterSet.urlQueryAllowed
+        allowed.remove(charactersIn: "&+=?")
+        let encoded = trimmed.addingPercentEncoding(withAllowedCharacters: allowed) ?? trimmed
+
+        // 1. Deezer Artist ID -> /artist/{id}/related
+        if let searchUrl = URL(string: "https://api.deezer.com/search/artist?q=\(encoded)&limit=3"),
+           let (data, _) = try? await session.data(from: searchUrl),
+           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let list = json["data"] as? [[String: Any]],
+           let match = list.first(where: { TrackMatchValidator.isStrictArtistMatch(($0["name"] as? String) ?? "", trimmed) }) ?? list.first,
+           let artistId = match["id"] as? Int,
+           let relUrl = URL(string: "https://api.deezer.com/artist/\(artistId)/related?limit=12"),
+           let (relData, _) = try? await session.data(from: relUrl),
+           let relJson = try? JSONSerialization.jsonObject(with: relData) as? [String: Any],
+           let relList = relJson["data"] as? [[String: Any]] {
+            let related: [SieloArtist] = relList.compactMap { item in
+                guard let name = item["name"] as? String, !name.isEmpty,
+                      name.caseInsensitiveCompare(trimmed) != .orderedSame else { return nil }
+                let pic = ((item["picture_xl"] as? String) ?? (item["picture_big"] as? String))?.replacingOccurrences(of: "http://", with: "https://")
+                let idStr = (item["id"] as? Int).map(String.init) ?? name.lowercased()
+                return SieloArtist(id: idStr, name: name, imageUrl: pic)
+            }
+            if !related.isEmpty { return related }
+        }
+
+        // 2. Fallback: InnerTube searchArtists
+        let ytArtists = await InnerTubeClient.shared.searchArtists(query: "\(trimmed) similar")
+        return ytArtists.filter { $0.name.caseInsensitiveCompare(trimmed) != .orderedSame }
+    }
 }
 
 // MARK: - MusicBrainzClient (950ms rate limit) & CoverArtArchiveClient
@@ -258,11 +317,13 @@ public actor MusicMetadataRepository {
         async let ytDetails = InnerTubeClient.shared.getArtistDetails(artistName)
         async let wikiBio = ArtistMetadataResolver.shared.fetchWikipediaBio(artistName: artistName)
         async let photo = ArtistMetadataResolver.shared.resolveArtistPhoto(artistName: artistName)
+        async let related = ArtistMetadataResolver.shared.resolveRelatedArtists(artistName: artistName)
         async let mbArtist = MusicBrainzClient.shared.searchArtist(name: artistName)
 
         let base = await ytDetails ?? ArtistDetails(id: artistName.lowercased(), name: artistName)
         let bio = await wikiBio
         let resolvedPhoto = await photo
+        let resolvedSimilar = await related
         let mb = await mbArtist
 
         let merged = ArtistDetails(
@@ -277,7 +338,7 @@ public actor MusicMetadataRepository {
             originalAlbums: base.originalAlbums,
             featuredAlbums: base.featuredAlbums,
             singles: base.singles,
-            similarArtists: base.similarArtists,
+            similarArtists: base.similarArtists.isEmpty ? resolvedSimilar : base.similarArtists,
             monthlyListeners: base.monthlyListeners,
             followerCount: base.followerCount,
             dominantLanguage: base.dominantLanguage,

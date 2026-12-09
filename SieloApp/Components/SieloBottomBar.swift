@@ -71,11 +71,21 @@ public struct SieloBottomBar: View {
                         onTabSelected(tab)
                     } label: {
                         VStack(spacing: 3) {
-                            Image(systemName: isSelected ? tab.selectedSystemImage : tab.unselectedSystemImage)
-                                .font(.system(size: tab == .echo ? 20 : 19, weight: isSelected ? .semibold : .regular))
-                                .foregroundColor(isSelected ? SieloColors.cream : SieloColors.sageGreen)
-                                .scaleEffect(isSelected ? 1.1 : 1.0)
-                                .animation(.spring(response: 0.28, dampingFraction: 0.7), value: isSelected)
+                            if tab == .echo,
+                               let uiImg = UIImage(named: isSelected ? "ic_echo_active" : "ic_echo_inactive") {
+                                Image(uiImage: uiImg)
+                                    .resizable()
+                                    .scaledToFit()
+                                    .frame(width: 24, height: 24)
+                                    .scaleEffect(isSelected ? 1.12 : 1.0)
+                                    .animation(.spring(response: 0.28, dampingFraction: 0.7), value: isSelected)
+                            } else {
+                                Image(systemName: isSelected ? tab.selectedSystemImage : tab.unselectedSystemImage)
+                                    .font(.system(size: 19, weight: isSelected ? .semibold : .regular))
+                                    .foregroundColor(isSelected ? SieloColors.cream : SieloColors.sageGreen)
+                                    .scaleEffect(isSelected ? 1.1 : 1.0)
+                                    .animation(.spring(response: 0.28, dampingFraction: 0.7), value: isSelected)
+                            }
 
                             Text(tab.title)
                                 .font(SieloFont.urbanist(size: 10, weight: isSelected ? .semibold : .medium))

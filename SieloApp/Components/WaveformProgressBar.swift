@@ -12,15 +12,8 @@ public struct WaveformProgressBar: View {
 
     @State private var isDragging = false
     @State private var dragProgress: Double = 0
-
-    private let barCount = 64
-
-    private func amplitude(at index: Int) -> CGFloat {
-        let t = Double(index) / Double(max(1, barCount - 1))
-        let wave1 = abs(sin(t * .pi * 3.5 + 0.6))
-        let wave2 = abs(cos(t * .pi * 7.0)) * 0.35
-        return min(1.0, max(0.20, CGFloat(0.22 + wave1 * 0.65 + wave2 * 0.25)))
-    }
+    @State private var accumulatedPhase: Double = 0
+    @State private var lastTickDate: Date? = nil
 
     public init(
         currentMs: Int64,
@@ -40,35 +33,74 @@ public struct WaveformProgressBar: View {
         let baseProgress = durationMs > 0 ? min(1.0, max(0.0, Double(currentMs) / Double(durationMs))) : 0.0
         let activeProgress = isDragging ? dragProgress : baseProgress
 
-        GeometryReader { geo in
-            HStack(spacing: 2.5) {
-                ForEach(0..<barCount, id: \.self) { index in
-                    let threshold = Double(index) / Double(barCount)
-                    let isActive = threshold <= activeProgress
-                    let heightFactor = amplitude(at: index)
-                    Capsule()
-                        .fill(isActive ? accentColor : SieloColors.slateBlue.opacity(0.42))
-                        .frame(width: 2.5, height: max(6, geo.size.height * heightFactor))
+        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !isPlaying)) { timeline in
+            let currentPhase: Double = {
+                guard isPlaying else { return accumulatedPhase }
+                let now = timeline.date
+                if let prev = lastTickDate {
+                    let dt = min(0.1, now.timeIntervalSince(prev))
+                    return accumulatedPhase + dt
                 }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { value in
-                        isDragging = true
-                        dragProgress = min(1.0, max(0.0, value.location.x / max(1, geo.size.width)))
+                return accumulatedPhase
+            }()
+
+            GeometryReader { geo in
+                let slotWidth: CGFloat = 5.2 // 2.8pt bar + 2.4pt spacing (matching Android)
+                let count = min(75, max(46, Int(geo.size.width / slotWidth)))
+                let barWidth = (geo.size.width / CGFloat(count)) * 0.54
+                let spacing = (geo.size.width / CGFloat(count)) * 0.46
+                let waveCycles = 3.5
+                let spatialFreq = (waveCycles * 2.0 * .pi) / Double(max(1, count - 1))
+                let waveSpeed = 1.8
+                let minBarHeight: CGFloat = 12
+                let maxBarHeight = max(20, geo.size.height - 8)
+                let amplitude = (maxBarHeight - minBarHeight) / 2.0
+                let midHeight = minBarHeight + amplitude
+
+                HStack(spacing: spacing) {
+                    ForEach(0..<count, id: \.self) { index in
+                        let fraction = Double(index) / Double(max(1, count - 1))
+                        let isActive = fraction <= activeProgress
+                        let wavePhase = (Double(index) * spatialFreq) - (currentPhase * waveSpeed)
+                        let heightFactor = CGFloat(sin(wavePhase))
+                        let barHeight = min(maxBarHeight, max(minBarHeight, midHeight + amplitude * heightFactor))
+                        Capsule()
+                            .fill(isActive ? accentColor : SieloColors.slateBlue.opacity(0.35))
+                            .frame(width: barWidth, height: barHeight)
                     }
-                    .onEnded { value in
-                        let finalProgress = min(1.0, max(0.0, value.location.x / max(1, geo.size.width)))
-                        isDragging = false
-                        if durationMs > 0 {
-                            onSeek(Int64(finalProgress * Double(durationMs)))
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { value in
+                            isDragging = true
+                            dragProgress = min(1.0, max(0.0, value.location.x / max(1, geo.size.width)))
                         }
-                    }
-            )
+                        .onEnded { value in
+                            let finalProgress = min(1.0, max(0.0, value.location.x / max(1, geo.size.width)))
+                            isDragging = false
+                            if durationMs > 0 {
+                                onSeek(Int64(finalProgress * Double(durationMs)))
+                            }
+                        }
+                )
+            }
+            .onChange(of: timeline.date) { newDate in
+                guard isPlaying else {
+                    lastTickDate = nil
+                    return
+                }
+                if let prev = lastTickDate {
+                    accumulatedPhase += min(0.1, newDate.timeIntervalSince(prev))
+                }
+                lastTickDate = newDate
+            }
+            .onChange(of: isPlaying) { playing in
+                lastTickDate = playing ? Date() : nil
+            }
         }
-        .frame(height: 36)
+        .frame(height: 58)
     }
 }
 

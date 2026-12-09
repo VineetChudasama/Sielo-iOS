@@ -16,7 +16,6 @@ public struct PlayerScreen: View {
     @State private var lyricOffsetMs: Int64 = 0
     @State private var showTransliterated: Bool = false
     @State private var vinylAngle: Double = 0
-    @State private var isReorderingQueue: Bool = false
     @StateObject private var glowLoader = ArtworkGlowLoader()
 
     public init(playerManager: PlayerManager, dragOffset: Binding<CGFloat>, onClose: @escaping () -> Void) {
@@ -141,22 +140,22 @@ public struct PlayerScreen: View {
     // MARK: - Page 1: Vinyl Now Playing
 
     private func nowPlayingPageView(state: PlaybackState) -> some View {
-        VStack(spacing: 26) {
-            Spacer()
+        VStack(spacing: 0) {
+            Spacer(minLength: 24)
 
             // Rotating Vinyl Disc + Tonearm + Glowing Stylus Tip
             ZStack {
-                // Ambient radial glow behind the vinyl
+                // Subtle ambient radial glow behind the vinyl (toned down to match Android)
                 Circle()
                     .fill(
                         RadialGradient(
-                            colors: [SieloColors.sand.opacity(0.24), glowLoader.glowColor.opacity(0.14), Color.clear],
+                            colors: [SieloColors.sand.opacity(0.11), glowLoader.glowColor.opacity(0.05), Color.clear],
                             center: .center,
-                            startRadius: 80,
-                            endRadius: 185
+                            startRadius: 95,
+                            endRadius: 170
                         )
                     )
-                    .frame(width: 340, height: 340)
+                    .frame(width: 320, height: 320)
 
                 // Spinning Vinyl Record
                 ZStack {
@@ -231,20 +230,24 @@ public struct PlayerScreen: View {
                     .frame(width: 300, height: 280)
                     .allowsHitTesting(false)
             }
-            .frame(height: 280)
+            .frame(height: 290)
+
+            Spacer(minLength: 28)
 
             // Track Info
-            VStack(spacing: 6) {
+            VStack(spacing: 8) {
                 Text(state.currentTrack?.title ?? "Not Playing")
-                    .font(SieloFont.urbanist(size: 21, weight: .bold))
+                    .font(SieloFont.urbanist(size: 22, weight: .bold))
                     .foregroundColor(SieloColors.cream)
                     .lineLimit(1)
                 Text(state.currentTrack?.artist ?? "")
-                    .font(SieloFont.urbanist(size: 14, weight: .regular))
+                    .font(SieloFont.urbanist(size: 15, weight: .regular))
                     .foregroundColor(SieloColors.textSecondary)
                     .lineLimit(1)
             }
-            .padding(.horizontal, 24)
+            .padding(.horizontal, 28)
+
+            Spacer(minLength: 22)
 
             // Waveform Scrubber
             VStack(spacing: 8) {
@@ -329,27 +332,27 @@ public struct PlayerScreen: View {
 
     private func tonearmOverlay(isPlaying: Bool) -> some View {
         ZStack {
-            // Pivot ring at top-right
+            // Pivot ring outside top-right of vinyl (radius 128 -> center at 150, pivot at 288,46)
             Circle()
                 .fill(SieloColors.oxfordBlue)
                 .frame(width: 22, height: 22)
                 .overlay(Circle().stroke(SieloColors.slateBlue.opacity(0.6), lineWidth: 2))
-                .position(x: 276, y: 54)
+                .position(x: 288, y: 46)
 
-            // Secondary rest pin lower-right
+            // Secondary rest pin lower-right outside disc
             Circle()
                 .fill(SieloColors.obsidianBlack)
                 .frame(width: 14, height: 14)
                 .overlay(Circle().stroke(SieloColors.slateBlue.opacity(0.5), lineWidth: 1.5))
-                .position(x: 268, y: 178)
+                .position(x: 284, y: 178)
 
-            // Curved arm + glowing stylus tip rotating around pivot
+            // Curved arm + glowing stylus tip rotating completely clear of the disc when paused
             ZStack {
                 Path { path in
-                    path.move(to: CGPoint(x: 276, y: 54))
+                    path.move(to: CGPoint(x: 288, y: 46))
                     path.addQuadCurve(
-                        to: CGPoint(x: 204, y: 142),
-                        control: CGPoint(x: 268, y: 108)
+                        to: CGPoint(x: 212, y: 138),
+                        control: CGPoint(x: 278, y: 102)
                     )
                 }
                 .stroke(
@@ -365,11 +368,11 @@ public struct PlayerScreen: View {
                 Circle()
                     .fill(SieloColors.sand)
                     .frame(width: 10, height: 10)
-                    .shadow(color: SieloColors.sand, radius: 8)
-                    .shadow(color: Color.white.opacity(0.9), radius: 3)
-                    .position(x: 204, y: 142)
+                    .shadow(color: SieloColors.sand, radius: 6)
+                    .shadow(color: Color.white.opacity(0.85), radius: 2)
+                    .position(x: 212, y: 138)
             }
-            .rotationEffect(.degrees(isPlaying ? 0 : -18), anchor: UnitPoint(x: 276.0 / 300.0, y: 54.0 / 280.0))
+            .rotationEffect(.degrees(isPlaying ? 0 : -40), anchor: UnitPoint(x: 288.0 / 300.0, y: 46.0 / 280.0))
             .animation(.spring(response: 0.45, dampingFraction: 0.8), value: isPlaying)
         }
     }
@@ -396,7 +399,7 @@ public struct PlayerScreen: View {
                 let activeIdx = lines.lastIndex(where: { $0.timestampMs <= effectivePos }) ?? 0
 
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 14) {
+                    LazyVStack(alignment: .center, spacing: 16) {
                         ForEach(Array(lines.enumerated()), id: \.offset) { idx, line in
                             let text = showTransliterated ? HomophonicTransliterator.transliterate(line.text) : line.text
                             Button {
@@ -405,8 +408,8 @@ public struct PlayerScreen: View {
                                 Text(text)
                                     .font(SieloFont.urbanist(size: idx == activeIdx ? 22 : 17, weight: idx == activeIdx ? .bold : .medium))
                                     .foregroundColor(idx == activeIdx ? SieloColors.cream : SieloColors.textSecondary.opacity(0.65))
-                                    .multilineTextAlignment(.leading)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .multilineTextAlignment(.center)
+                                    .frame(maxWidth: .infinity, alignment: .center)
                             }
                         }
                     }
@@ -417,6 +420,8 @@ public struct PlayerScreen: View {
                     Text(showTransliterated ? HomophonicTransliterator.transliterate(plain) : plain)
                         .font(SieloTypography.bodyLarge)
                         .foregroundColor(SieloColors.cream)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity, alignment: .center)
                         .padding(24)
                 }
             } else {
@@ -497,19 +502,6 @@ public struct PlayerScreen: View {
                         .foregroundColor(SieloColors.textSecondary)
                     Spacer()
                     Button {
-                        withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
-                            isReorderingQueue.toggle()
-                        }
-                    } label: {
-                        Text(isReorderingQueue ? "Done" : "Reorder")
-                            .font(SieloTypography.labelSmall)
-                            .foregroundColor(isReorderingQueue ? SieloColors.obsidianBlack : SieloColors.cream)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 4)
-                            .background(isReorderingQueue ? SieloColors.sageGreen : SieloColors.oxfordBlue)
-                            .clipShape(Capsule())
-                    }
-                    Button {
                         withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
                             playerManager.shuffleQueue()
                         }
@@ -528,7 +520,6 @@ public struct PlayerScreen: View {
                 }
             }
         }
-        .environment(\.editMode, .constant(isReorderingQueue ? .active : .inactive))
         .animation(.spring(response: 0.32, dampingFraction: 0.8), value: state.queue)
         .scrollContentBackground(.hidden)
         .background(SieloColors.obsidianBlack)
