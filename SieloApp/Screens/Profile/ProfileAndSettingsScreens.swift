@@ -675,49 +675,103 @@ private struct YouTubeHistoryImportView: View {
     @EnvironmentObject private var container: SieloContainer
     @State private var showFileImporter = false
     @State private var isImporting = false
+    @State private var isConnectingYT = false
     @State private var resultMessage = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Train Model from YouTube History")
-                .font(SieloTypography.headlineSmall)
-                .foregroundColor(SieloColors.cream)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                // 1. 1-Tap Connect YouTube & YouTube Music (Incremental OAuth)
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Connect YouTube & YouTube Music")
+                        .font(SieloTypography.headlineSmall)
+                        .foregroundColor(SieloColors.cream)
 
-            Text("Export your YouTube & YouTube Music watch-history.json from takeout.google.com (JSON format). Sielo filters out all non-music videos, learns your song listening order and play frequency, and trains both your personal & cloud recommendation models.")
-                .font(SieloTypography.bodyMedium)
-                .foregroundColor(SieloColors.textSecondary)
+                    Text("Automatically import all playlists you created on YouTube & YouTube Music, your liked songs, and subscribed music artists to personalize Sielo recommendations.")
+                        .font(SieloTypography.bodyMedium)
+                        .foregroundColor(SieloColors.textSecondary)
 
-            Button {
-                showFileImporter = true
-            } label: {
-                HStack {
-                    Image(systemName: "doc.badge.plus")
-                    Text(isImporting ? "Learning Listening Patterns..." : "Import watch-history.json")
-                        .font(SieloTypography.titleSmall)
+                    Button {
+                        Task {
+                            isConnectingYT = true
+                            do {
+                                let summary = try await YouTubeAccountImporter.shared.connectAndImport(
+                                    userManager: container.userManager,
+                                    playlistsRepo: container.playlistsRepository,
+                                    database: container.database
+                                )
+                                resultMessage = "Connected YouTube & YT Music: imported \(summary.playlistsImported) playlists, \(summary.likedSongsImported) liked songs, and \(summary.artistsAdded) artists."
+                            } catch {
+                                resultMessage = "YouTube connect failed: \(error.localizedDescription)"
+                            }
+                            isConnectingYT = false
+                        }
+                    } label: {
+                        HStack {
+                            Image(systemName: "play.rectangle.fill")
+                            Text(isConnectingYT ? "Importing Playlists & Likes..." : "Connect YouTube & YT Music")
+                                .font(SieloTypography.titleSmall)
+                        }
+                        .foregroundColor(SieloColors.obsidianBlack)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(SieloColors.sand)
+                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                    }
+                    .disabled(isConnectingYT || isImporting)
                 }
-                .foregroundColor(SieloColors.obsidianBlack)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 14)
-                .background(SieloColors.sand)
-                .clipShape(RoundedRectangle(cornerRadius: 14))
-            }
-            .disabled(isImporting)
+                .padding(16)
+                .background(SieloColors.oxfordBlue)
+                .clipShape(RoundedRectangle(cornerRadius: 18))
+                .overlay(RoundedRectangle(cornerRadius: 18).stroke(SieloColors.borderGlass, lineWidth: 1))
 
-            if !resultMessage.isEmpty {
-                Text(resultMessage)
-                    .font(SieloTypography.bodyMedium)
-                    .foregroundColor(SieloColors.sageGreen)
-                    .padding(12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(SieloColors.oxfordBlue)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-            }
+                // 2. Full Chronological Watch History (Google Takeout)
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Train Model from Watch History")
+                        .font(SieloTypography.headlineSmall)
+                        .foregroundColor(SieloColors.cream)
 
-            Spacer()
+                    Text("Export your YouTube & YouTube Music watch-history.json from takeout.google.com (JSON format). Sielo filters out all non-music videos, learns your song listening order and play frequency, and trains both your personal & cloud recommendation models.")
+                        .font(SieloTypography.bodyMedium)
+                        .foregroundColor(SieloColors.textSecondary)
+
+                    Button {
+                        showFileImporter = true
+                    } label: {
+                        HStack {
+                            Image(systemName: "doc.badge.plus")
+                            Text(isImporting ? "Learning Listening Patterns..." : "Import watch-history.json")
+                                .font(SieloTypography.titleSmall)
+                        }
+                        .foregroundColor(SieloColors.cream)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(SieloColors.surfaceElevated)
+                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(SieloColors.borderGlass, lineWidth: 1))
+                    }
+                    .disabled(isImporting || isConnectingYT)
+                }
+                .padding(16)
+                .background(SieloColors.oxfordBlue)
+                .clipShape(RoundedRectangle(cornerRadius: 18))
+                .overlay(RoundedRectangle(cornerRadius: 18).stroke(SieloColors.borderGlass, lineWidth: 1))
+
+                if !resultMessage.isEmpty {
+                    Text(resultMessage)
+                        .font(SieloTypography.bodyMedium)
+                        .foregroundColor(SieloColors.sageGreen)
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(SieloColors.oxfordBlue)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                }
+            }
+            .padding(20)
+            .padding(.bottom, 120)
         }
-        .padding(20)
         .background(SieloColors.obsidianBlack.ignoresSafeArea())
-        .navigationTitle("YouTube History Training")
+        .navigationTitle("Connected Services")
         .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.json]) { res in
             guard case .success(let url) = res else { return }
             isImporting = true

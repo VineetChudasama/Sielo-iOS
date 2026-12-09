@@ -464,11 +464,7 @@ public struct AuthDialogView: View {
             return
         }
         GIDSignIn.sharedInstance.configuration = GIDConfiguration(clientID: clientID)
-        GIDSignIn.sharedInstance.signIn(
-            withPresenting: rootVC,
-            hint: nil,
-            additionalScopes: ["https://www.googleapis.com/auth/youtube.readonly"]
-        ) { result, error in
+        GIDSignIn.sharedInstance.signIn(withPresenting: rootVC) { result, error in
             if let error {
                 googleAlertMessage = error.localizedDescription
                 return
