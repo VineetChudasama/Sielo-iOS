@@ -638,7 +638,11 @@ private struct PrivacyRecommendationsSettingsView: View {
             }
             Toggle("Prioritize Followed Artists", isOn: $settings.prioritizeFollowedArtists)
             Button("Sync Profile & Library to Cloud") {
-                Task { await container.cloudSyncManager.syncNow(userManager: container.userManager) }
+                Task {
+                    if let user = container.userManager.currentUser {
+                        await container.cloudSyncManager.backupAll(profile: user)
+                    }
+                }
             }
             .foregroundColor(SieloColors.sand)
             Button("Re-run Music Taste Onboarding") {
