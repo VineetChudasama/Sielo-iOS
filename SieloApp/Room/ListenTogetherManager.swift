@@ -31,14 +31,62 @@ public final class ListenTogetherManager: ObservableObject {
     private var lastAuthIsPlaying: Bool = false
     private var lastHardSyncAt: Date = .distantPast
 
+    // Pre-room playback snapshot so leaving the room restores the user's song & queue
+    private var preRoomTrack: SieloTrack?
+    private var preRoomQueue: [SieloTrack] = []
+    private var preRoomPositionMs: Int64 = 0
+    private var preRoomWasPlaying: Bool = false
+    private var hasPreRoomSnapshot: Bool = false
+
     public init(playerManager: PlayerManager) {
         self.playerManager = playerManager
         checkPendingRejoinSession()
     }
 
+    private func capturePreRoomSnapshotIfNeeded() {
+        guard !hasPreRoomSnapshot else { return }
+        let ps = playerManager.playbackState
+        preRoomTrack = ps.currentTrack
+        preRoomQueue = ps.queue
+        preRoomPositionMs = ps.currentPositionMs
+        preRoomWasPlaying = ps.isPlaying
+        hasPreRoomSnapshot = true
+    }
+
+    private func restorePreRoomSnapshot() {
+        guard hasPreRoomSnapshot else {
+            playerManager.pause()
+            return
+        }
+        let savedTrack = preRoomTrack
+        let savedQueue = preRoomQueue
+        let savedPos = preRoomPositionMs
+        let wasPlaying = preRoomWasPlaying
+
+        preRoomTrack = nil
+        preRoomQueue = []
+        preRoomPositionMs = 0
+        preRoomWasPlaying = false
+        hasPreRoomSnapshot = false
+
+        playerManager.clearListenTogetherScope()
+        if let track = savedTrack {
+            playerManager.playTrack(
+                track,
+                queue: savedQueue.isEmpty ? [track] : savedQueue,
+                seekToMs: savedPos,
+                autoPlay: wasPlaying,
+                resetScope: true
+            )
+        } else {
+            playerManager.pause()
+        }
+    }
+
     // MARK: - Room Creation & Joining
 
     public func createRoom(userName: String) {
+        capturePreRoomSnapshotIfNeeded()
         let roomId = generateRoomId()
         let roomKey = RoomCrypto.deriveKey(roomId: roomId)
         let localId = UUID().uuidString
@@ -66,6 +114,8 @@ public final class ListenTogetherManager: ObservableObject {
 
     public func joinRoom(rawInput: String, keyOverride: String = "", userName: String) -> Bool {
         guard let roomId = extractRoomId(from: rawInput) else { return false }
+        capturePreRoomSnapshotIfNeeded()
+        playerManager.pause()
         let roomKey = keyOverride.isEmpty ? RoomCrypto.deriveKey(roomId: roomId) : keyOverride
         let localId = UUID().uuidString
         let cleanName = userName.isEmpty ? "Listener" : userName
@@ -93,14 +143,18 @@ public final class ListenTogetherManager: ObservableObject {
 
     public func leaveRoom(intentional: Bool = true) {
         if let state = roomState {
-            publishEvent(RoomEvent(type: "leave", senderId: state.localUserId, senderName: state.localUserName), qos: .qos1)
+            publishEvent(RoomEvent(
+                type: "leave",
+                participantId: state.localUserId,
+                participantName: state.localUserName
+            ), qos: .qos1)
         }
         hostHeartbeatTask?.cancel()
         driftCheckTask?.cancel()
         mqtt?.disconnect()
         mqtt = nil
         roomState = nil
-        playerManager.clearListenTogetherScope()
+        restorePreRoomSnapshot()
         if intentional {
             prefs.removeObject(forKey: "saved_room_session")
             pendingRejoinSession = nil
@@ -124,32 +178,39 @@ public final class ListenTogetherManager: ObservableObject {
         )
         state.messages.append(msg)
         roomState = state
-        publishEvent(RoomEvent(type: "chat", senderId: state.localUserId, senderName: state.localUserName, message: msg), qos: .qos0)
+        publishEvent(RoomEvent(type: "chat", message: msg), qos: .qos0)
     }
 
     public func sendTyping(_ isTyping: Bool) {
         guard let state = roomState else { return }
-        publishEvent(RoomEvent(type: "typing", senderId: state.localUserId, senderName: state.localUserName, isTyping: isTyping), qos: .qos0)
+        publishEvent(RoomEvent(
+            type: "typing",
+            userId: state.localUserId,
+            userName: state.localUserName,
+            isTyping: isTyping
+        ), qos: .qos0)
     }
 
     public func transferHostAndLeave(to targetUserId: String) {
         guard let state = roomState else { return }
+        let targetName = state.participants.first(where: { $0.id == targetUserId })?.name ?? "Host"
         publishEvent(RoomEvent(
             type: "transfer_host",
-            senderId: state.localUserId,
-            senderName: state.localUserName,
-            targetUserId: targetUserId
+            newHostId: targetUserId,
+            newHostName: targetName,
+            previousHostName: state.localUserName
         ), qos: .qos1)
         leaveRoom(intentional: true)
     }
 
     public func addToQueue(_ track: SieloTrack) {
         guard var state = roomState else { return }
-        let item = RoomQueueItem(id: UUID().uuidString, track: track, addedBy: state.localUserName, addedAt: nowMs())
+        let ts = nowMs()
+        let item = RoomQueueItem(id: "\(track.id)_\(ts)", track: track, addedBy: state.localUserName, addedAt: ts)
         state.queue.append(item)
         roomState = state
         playerManager.updateListenTogetherQueue(state.queue.map(\.track))
-        publishEvent(RoomEvent(type: "queue_add", senderId: state.localUserId, senderName: state.localUserName, queue: [item]), qos: .qos1)
+        publishEvent(RoomEvent(type: "queue_add", item: item), qos: .qos1)
         if state.isHost && state.currentTrack == nil {
             playRoomTrack(track)
         }
@@ -157,13 +218,19 @@ public final class ListenTogetherManager: ObservableObject {
 
     public func addPlaylistToRoom(_ tracks: [SieloTrack]) {
         guard var state = roomState, !tracks.isEmpty else { return }
-        let items = tracks.map {
-            RoomQueueItem(id: UUID().uuidString, track: $0, addedBy: state.localUserName, addedAt: nowMs())
+        let ts = nowMs()
+        let items = tracks.enumerated().map { idx, t in
+            RoomQueueItem(id: "\(t.id)_\(ts + Int64(idx))", track: t, addedBy: state.localUserName, addedAt: ts + Int64(idx))
         }
         state.queue.append(contentsOf: items)
         roomState = state
         playerManager.updateListenTogetherQueue(state.queue.map(\.track))
-        publishEvent(RoomEvent(type: "queue_add_batch", senderId: state.localUserId, senderName: state.localUserName, queue: items), qos: .qos1)
+        publishEvent(RoomEvent(
+            type: "queue_add_batch",
+            items: items,
+            playlistTitle: "Playlist",
+            addedBy: state.localUserName
+        ), qos: .qos1)
         if state.isHost && state.currentTrack == nil, let first = tracks.first {
             playRoomTrack(first)
         }
@@ -176,19 +243,16 @@ public final class ListenTogetherManager: ObservableObject {
         roomState = state
         let q = state.queue.map(\.track)
         playerManager.playListenTogether(track: track, queue: q.isEmpty ? [track] : q, seekToMs: 0, autoPlay: true)
-        if state.isHost {
-            hostSequenceNumber += 1
-            publishEvent(RoomEvent(
-                type: "playback",
-                senderId: state.localUserId,
-                senderName: state.localUserName,
-                sequenceNumber: hostSequenceNumber,
-                action: "PLAY",
-                positionMs: 0,
-                isPlaying: true,
-                track: track
-            ), qos: .qos1)
-        }
+        hostSequenceNumber += 1
+        publishEvent(RoomEvent(
+            type: "playback",
+            positionMs: 0,
+            timestampEpochMs: nowMs(),
+            sequenceNumber: hostSequenceNumber,
+            action: "PLAY",
+            track: track,
+            triggeredBy: state.localUserName
+        ), qos: .qos1)
     }
 
     public func removeFromQueue(itemId: String) {
@@ -196,7 +260,31 @@ public final class ListenTogetherManager: ObservableObject {
         state.queue.removeAll { $0.id == itemId }
         roomState = state
         playerManager.updateListenTogetherQueue(state.queue.map(\.track))
-        publishEvent(RoomEvent(type: "queue_reorder", senderId: state.localUserId, senderName: state.localUserName, queue: state.queue), qos: .qos1)
+        hostSequenceNumber += 1
+        publishEvent(RoomEvent(
+            type: "queue_reorder",
+            sequenceNumber: hostSequenceNumber,
+            triggeredBy: state.localUserName,
+            fromIndex: 0,
+            toIndex: 0,
+            reorderedQueue: state.queue
+        ), qos: .qos1)
+    }
+
+    public func shuffleRoomQueue() {
+        guard var state = roomState, state.queue.count > 1 else { return }
+        state.queue.shuffle()
+        roomState = state
+        playerManager.updateListenTogetherQueue(state.queue.map(\.track))
+        hostSequenceNumber += 1
+        publishEvent(RoomEvent(
+            type: "queue_shuffle",
+            timestampEpochMs: nowMs(),
+            sequenceNumber: hostSequenceNumber,
+            triggeredBy: state.localUserName,
+            senderId: state.localUserId,
+            shuffledQueue: state.queue
+        ), qos: .qos1)
     }
 
     public func skipNext() {
@@ -221,48 +309,95 @@ public final class ListenTogetherManager: ObservableObject {
     }
 
     public func togglePlayPause() {
-        guard let state = roomState else { return }
+        guard var state = roomState else { return }
         let nextPlaying = !state.isPlaying
         let action = nextPlaying ? "PLAY" : "PAUSE"
-        if state.isHost {
-            nextPlaying ? playerManager.play() : playerManager.pause()
-            hostSequenceNumber += 1
-            publishEvent(RoomEvent(
-                type: "playback",
-                senderId: state.localUserId,
-                senderName: state.localUserName,
-                sequenceNumber: hostSequenceNumber,
-                action: action,
-                positionMs: playerManager.playbackState.currentPositionMs,
-                isPlaying: nextPlaying
-            ), qos: .qos1)
-        } else {
-            publishEvent(RoomEvent(
-                type: "playback",
-                senderId: state.localUserId,
-                senderName: state.localUserName,
-                sequenceNumber: 0,
-                action: action
-            ), qos: .qos1)
-        }
+        state.isPlaying = nextPlaying
+        roomState = state
+        nextPlaying ? playerManager.play() : playerManager.pause()
+
+        hostSequenceNumber += 1
+        publishEvent(RoomEvent(
+            type: "playback",
+            positionMs: playerManager.playbackState.currentPositionMs,
+            timestampEpochMs: nowMs(),
+            sequenceNumber: hostSequenceNumber,
+            action: action,
+            track: state.currentTrack,
+            triggeredBy: state.localUserName
+        ), qos: .qos1)
     }
 
-    // MARK: - QR Code Generation
+    // MARK: - QR Code Generation (Matches Android QrCodeGenerator.kt w/ centered Sielo logo)
 
     public static func generateQRCode(for string: String) -> UIImage? {
         let filter = CIFilter.qrCodeGenerator()
         filter.message = Data(string.utf8)
         filter.correctionLevel = "H"
         guard let outputImage = filter.outputImage else { return nil }
+
+        // Render raw black/white CIImage into crisp UIImage with zero interpolation blur
+        let qrExtent = outputImage.extent
+        let scale: CGFloat = 12
+        let qrWidth = qrExtent.width * scale
+        let qrHeight = qrExtent.height * scale
+        let quietZone: CGFloat = 24
+        let totalSize = CGSize(width: qrWidth + quietZone * 2, height: qrHeight + quietZone * 2)
+
+        // Cream (#FAF0CA) modules on Dark Navy (#0D1321) background matching Android QrCodeGenerator.kt
         let colorFilter = CIFilter.falseColor()
         colorFilter.inputImage = outputImage
-        colorFilter.color0 = CIColor(red: 250/255, green: 240/255, blue: 202/255) // Cream
-        colorFilter.color1 = CIColor(red: 13/255, green: 19/255, blue: 33/255)    // Dark Navy
+        colorFilter.color0 = CIColor(red: 250/255, green: 240/255, blue: 202/255) // Cream foreground
+        colorFilter.color1 = CIColor(red: 13/255, green: 19/255, blue: 33/255)    // Dark Navy background
         guard let colored = colorFilter.outputImage else { return nil }
-        let transformed = colored.transformed(by: CGAffineTransform(scaleX: 10, y: 10))
+
         let context = CIContext()
-        guard let cgImage = context.createCGImage(transformed, from: transformed.extent) else { return nil }
-        return UIImage(cgImage: cgImage)
+        guard let cgQR = context.createCGImage(colored, from: colored.extent) else { return nil }
+
+        let renderer = UIGraphicsImageRenderer(size: totalSize)
+        return renderer.image { ctx in
+            let cgCtx = ctx.cgContext
+            // Fill Dark Navy quiet zone
+            UIColor(red: 13/255, green: 19/255, blue: 33/255, alpha: 1).setFill()
+            cgCtx.fill(CGRect(origin: .zero, size: totalSize))
+
+            // Draw crisp unblurred QR modules
+            cgCtx.interpolationQuality = .none
+            let qrRect = CGRect(x: quietZone, y: quietZone, width: qrWidth, height: qrHeight)
+            UIImage(cgImage: cgQR).draw(in: qrRect)
+
+            // Draw centered circular Sielo logo badge matching Android QrCodeGenerator.kt
+            if let logo = UIImage(named: "app_logo") {
+                let logoSize = totalSize.width * 0.22
+                let badgeSize = logoSize * 1.16
+                let center = CGPoint(x: totalSize.width / 2, y: totalSize.height / 2)
+
+                let badgeRect = CGRect(
+                    x: center.x - badgeSize / 2,
+                    y: center.y - badgeSize / 2,
+                    width: badgeSize,
+                    height: badgeSize
+                )
+                UIColor(red: 13/255, green: 19/255, blue: 33/255, alpha: 1).setFill()
+                cgCtx.fillEllipse(in: badgeRect)
+
+                UIColor(red: 250/255, green: 240/255, blue: 202/255, alpha: 1).setStroke()
+                cgCtx.setLineWidth(max(2.5, totalSize.width * 0.008))
+                cgCtx.strokeEllipse(in: badgeRect)
+
+                let logoRect = CGRect(
+                    x: center.x - logoSize / 2,
+                    y: center.y - logoSize / 2,
+                    width: logoSize,
+                    height: logoSize
+                )
+                cgCtx.saveGState()
+                UIBezierPath(ovalIn: logoRect).addClip()
+                cgCtx.interpolationQuality = .high
+                logo.draw(in: logoRect)
+                cgCtx.restoreGState()
+            }
+        }
     }
 
     // MARK: - MQTT & Drift Compensation
@@ -279,7 +414,7 @@ public final class ListenTogetherManager: ObservableObject {
         client.autoReconnect = true
 
         if let state = roomState {
-            let lwtEvent = RoomEvent(type: "leave", senderId: state.localUserId, senderName: state.localUserName)
+            let lwtEvent = RoomEvent(type: "leave", participantId: state.localUserId, participantName: state.localUserName)
             if let encoded = try? JSONEncoder().encode(lwtEvent),
                let jsonStr = String(data: encoded, encoding: .utf8),
                let encrypted = RoomCrypto.encrypt(plaintext: jsonStr, base64Key: roomKey) {
@@ -293,12 +428,20 @@ public final class ListenTogetherManager: ObservableObject {
             Task { @MainActor in
                 self.roomState?.connectionState = .connected
                 if let s = self.roomState {
-                    self.publishEvent(RoomEvent(type: "join", senderId: s.localUserId, senderName: s.localUserName), qos: .qos1)
+                    let me = RoomParticipant(id: s.localUserId, name: s.localUserName, isHost: s.isHost, joinedAt: self.nowMs())
+                    self.publishEvent(RoomEvent(type: "join", participant: me), qos: .qos1)
                     if s.isHost {
+                        self.broadcastSyncState()
                         self.startHostHeartbeat()
                     } else {
-                        self.publishEvent(RoomEvent(type: "request_sync", senderId: s.localUserId, senderName: s.localUserName), qos: .qos1)
+                        self.publishEvent(RoomEvent(type: "request_sync", requesterId: s.localUserId), qos: .qos1)
                         self.startGuestDriftMonitor()
+                        // Secondary request_sync after 1.5s in case host subscribed concurrently
+                        Task { @MainActor [weak self] in
+                            try? await Task.sleep(nanoseconds: 1_500_000_000)
+                            guard let self, let cur = self.roomState, !cur.isHost, cur.currentTrack == nil else { return }
+                            self.publishEvent(RoomEvent(type: "request_sync", requesterId: cur.localUserId), qos: .qos1)
+                        }
                     }
                 }
             }
@@ -335,64 +478,215 @@ public final class ListenTogetherManager: ObservableObject {
         mqtt?.publish(topic, withString: encrypted, qos: qos, retained: false)
     }
 
+    private func broadcastSyncState() {
+        guard let s = roomState, s.isHost else { return }
+        hostSequenceNumber += 1
+        publishEvent(RoomEvent(
+            type: "sync_state",
+            hostId: s.localUserId,
+            currentTrack: s.currentTrack ?? playerManager.playbackState.currentTrack,
+            isPlaying: playerManager.playbackState.isPlaying,
+            positionMs: playerManager.playbackState.currentPositionMs,
+            timestampEpochMs: nowMs(),
+            queue: s.queue,
+            participants: s.participants,
+            sequenceNumber: hostSequenceNumber
+        ), qos: .qos0)
+    }
+
     private func handleIncomingPayload(_ payload: String) {
         guard let state = roomState,
               let jsonStr = RoomCrypto.decrypt(payload: payload, base64Key: state.roomKey),
               let data = jsonStr.data(using: .utf8),
               let event = try? JSONDecoder().decode(RoomEvent.self, from: data) else { return }
 
-        guard event.senderId != state.localUserId else { return }
         lastHostPacketAt = Date()
 
         switch event.type {
         case "join":
-            if !state.participants.contains(where: { $0.id == event.senderId }) {
-                roomState?.participants.append(RoomParticipant(id: event.senderId, name: event.senderName, isHost: false, joinedAt: event.timestamp))
+            guard let p = event.participant, p.id != state.localUserId else { return }
+            var updated = state.participants.filter {
+                $0.id != p.id && $0.name.caseInsensitiveCompare(p.name) != .orderedSame
             }
+            updated.append(p)
+            roomState?.participants = updated
+            let joinMsg = RoomChatMessage(
+                id: UUID().uuidString,
+                senderId: "system",
+                senderName: "System",
+                text: "👋 \(p.name) joined the room",
+                timestamp: nowMs(),
+                isHost: false,
+                isSystemEvent: true
+            )
+            if !(roomState?.messages.contains(where: { $0.text == joinMsg.text && nowMs() - $0.timestamp < 3000 }) ?? false) {
+                roomState?.messages.append(joinMsg)
+            }
+            if state.isHost {
+                broadcastSyncState()
+            }
+
         case "leave":
-            roomState?.participants.removeAll { $0.id == event.senderId }
-            checkHostFailoverIfNeeded(leftUserId: event.senderId)
+            guard let leftId = event.participantId, leftId != state.localUserId else { return }
+            let leftName = event.participantName ?? "Listener"
+            roomState?.participants.removeAll { $0.id == leftId }
+            let leaveMsg = RoomChatMessage(
+                id: UUID().uuidString,
+                senderId: "system",
+                senderName: "System",
+                text: "🚪 \(leftName) left the room",
+                timestamp: nowMs(),
+                isHost: false,
+                isSystemEvent: true
+            )
+            roomState?.messages.append(leaveMsg)
+            checkHostFailoverIfNeeded(leftUserId: leftId)
+
+        case "request_sync":
+            if state.isHost, event.requesterId != state.localUserId {
+                broadcastSyncState()
+            }
+
         case "chat":
-            if let msg = event.message {
+            if let msg = event.message,
+               msg.senderId != state.localUserId,
+               !state.messages.contains(where: { $0.id == msg.id }) {
                 roomState?.messages.append(msg)
-                roomState?.typingUsers.removeValue(forKey: event.senderId)
+                roomState?.typingUsers.removeValue(forKey: msg.senderId)
             }
+
         case "typing":
+            guard let uid = event.userId, uid != state.localUserId else { return }
             if event.isTyping == true {
-                roomState?.typingUsers[event.senderId] = event.senderName
+                roomState?.typingUsers[uid] = event.userName ?? "Listener"
             } else {
-                roomState?.typingUsers.removeValue(forKey: event.senderId)
+                roomState?.typingUsers.removeValue(forKey: uid)
             }
+
         case "transfer_host":
-            if let targetId = event.targetUserId {
+            if let newHostId = event.newHostId {
                 for i in 0..<(roomState?.participants.count ?? 0) {
-                    roomState?.participants[i].isHost = (roomState?.participants[i].id == targetId)
+                    roomState?.participants[i].isHost = (roomState?.participants[i].id == newHostId)
                 }
-                if targetId == state.localUserId {
+                if newHostId == state.localUserId {
                     roomState?.isHost = true
                     startHostHeartbeat()
+                    broadcastSyncState()
+                } else {
+                    roomState?.isHost = false
+                    hostHeartbeatTask?.cancel()
                 }
             }
+
         case "queue_add":
-            if let added = event.queue {
-                roomState?.queue.append(contentsOf: added)
+            if let added = event.item,
+               !(roomState?.queue.contains(where: { $0.id == added.id }) ?? false) {
+                roomState?.queue.append(added)
                 if let q = roomState?.queue {
                     playerManager.updateListenTogetherQueue(q.map(\.track))
                 }
             }
-        case "sync_state", "playback":
-            if event.sequenceNumber > 0 && event.sequenceNumber >= lastAppliedSequence {
-                lastAppliedSequence = event.sequenceNumber
-                lastAuthPositionMs = event.positionMs ?? 0
-                lastAuthTimestampMs = event.timestamp
-                lastAuthIsPlaying = event.isPlaying ?? false
-                roomState?.isPlaying = lastAuthIsPlaying
-                if let track = event.track, playerManager.playbackState.currentTrack?.id != track.id {
-                    roomState?.currentTrack = track
-                    let q = roomState?.queue.map(\.track) ?? [track]
-                    playerManager.playListenTogether(track: track, queue: q, seekToMs: lastAuthPositionMs, autoPlay: lastAuthIsPlaying)
+
+        case "queue_add_batch":
+            if let addedItems = event.items {
+                let existingIds = Set(roomState?.queue.map(\.id) ?? [])
+                let newOnes = addedItems.filter { !existingIds.contains($0.id) }
+                roomState?.queue.append(contentsOf: newOnes)
+                if let q = roomState?.queue {
+                    playerManager.updateListenTogetherQueue(q.map(\.track))
                 }
             }
+
+        case "queue_reorder":
+            if let reordered = event.reorderedQueue {
+                roomState?.queue = reordered
+                playerManager.updateListenTogetherQueue(reordered.map(\.track))
+            }
+
+        case "queue_shuffle":
+            if let shuffled = event.shuffledQueue {
+                roomState?.queue = shuffled
+                playerManager.updateListenTogetherQueue(shuffled.map(\.track))
+            }
+
+        case "queue_skip":
+            if state.isHost {
+                skipNext()
+            }
+
+        case "sync_state":
+            guard !state.isHost else { return }
+            // Merge participants while ensuring local user stays present
+            if let remoteParticipants = event.participants {
+                let hostId = event.hostId
+                let me = RoomParticipant(
+                    id: state.localUserId,
+                    name: state.localUserName,
+                    isHost: state.localUserId == hostId,
+                    joinedAt: state.participants.first(where: { $0.id == state.localUserId })?.joinedAt ?? nowMs()
+                )
+                var merged = remoteParticipants.filter {
+                    $0.id != state.localUserId && $0.name.caseInsensitiveCompare(state.localUserName) != .orderedSame
+                }
+                merged.insert(me, at: 0)
+                roomState?.participants = merged
+            }
+            if let remoteQueue = event.queue {
+                roomState?.queue = remoteQueue
+                playerManager.updateListenTogetherQueue(remoteQueue.map(\.track))
+            }
+            let seq = event.sequenceNumber ?? 0
+            if seq >= lastAppliedSequence || lastAppliedSequence == 0 {
+                lastAppliedSequence = seq
+                let pos = event.positionMs ?? 0
+                let ts = event.timestampEpochMs ?? nowMs()
+                let playing = event.isPlaying ?? false
+                lastAuthPositionMs = pos
+                lastAuthTimestampMs = ts
+                lastAuthIsPlaying = playing
+                roomState?.isPlaying = playing
+
+                let elapsed = playing ? max(0, nowMs() - ts) : 0
+                let targetPos = pos + elapsed
+
+                if let track = event.currentTrack {
+                    if playerManager.playbackState.currentTrack?.id != track.id {
+                        roomState?.currentTrack = track
+                        let q = roomState?.queue.map(\.track) ?? []
+                        playerManager.playListenTogether(track: track, queue: q.isEmpty ? [track] : q, seekToMs: targetPos, autoPlay: playing)
+                    } else if playerManager.playbackState.isPlaying != playing {
+                        playing ? playerManager.play() : playerManager.pause()
+                    }
+                }
+            }
+
+        case "playback":
+            let seq = event.sequenceNumber ?? 0
+            if seq == 0 || seq >= lastAppliedSequence {
+                if seq > 0 { lastAppliedSequence = seq }
+                let action = event.action ?? ""
+                let playing = (action == "PLAY") || (action == "SEEK" && lastAuthIsPlaying)
+                let pos = event.positionMs ?? lastAuthPositionMs
+                let ts = event.timestampEpochMs ?? nowMs()
+                lastAuthPositionMs = pos
+                lastAuthTimestampMs = ts
+                lastAuthIsPlaying = playing
+                roomState?.isPlaying = playing
+
+                if let track = event.track, playerManager.playbackState.currentTrack?.id != track.id {
+                    roomState?.currentTrack = track
+                    let q = roomState?.queue.map(\.track) ?? []
+                    playerManager.playListenTogether(track: track, queue: q.isEmpty ? [track] : q, seekToMs: pos, autoPlay: playing)
+                } else {
+                    if action == "SEEK" {
+                        playerManager.seekTo(pos)
+                    }
+                    if playing != playerManager.playbackState.isPlaying {
+                        playing ? playerManager.play() : playerManager.pause()
+                    }
+                }
+            }
+
         default:
             break
         }
@@ -404,18 +698,7 @@ public final class ListenTogetherManager: ObservableObject {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
                 guard let self, let s = self.roomState, s.isHost else { return }
-                self.hostSequenceNumber += 1
-                self.publishEvent(RoomEvent(
-                    type: "sync_state",
-                    senderId: s.localUserId,
-                    senderName: s.localUserName,
-                    sequenceNumber: self.hostSequenceNumber,
-                    positionMs: self.playerManager.playbackState.currentPositionMs,
-                    isPlaying: self.playerManager.playbackState.isPlaying,
-                    track: self.playerManager.playbackState.currentTrack,
-                    queue: s.queue,
-                    participants: s.participants
-                ), qos: .qos0)
+                self.broadcastSyncState()
             }
         }
     }

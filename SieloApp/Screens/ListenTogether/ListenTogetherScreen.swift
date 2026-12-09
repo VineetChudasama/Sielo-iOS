@@ -24,6 +24,7 @@ public struct ListenTogetherScreen: View {
     @State private var roomSearchResults: [SieloTrack] = []
     @State private var addedTrackIds: Set<String> = []
     @State private var showHostTransferDialog: Bool = false
+    @State private var showLeaveConfirmation: Bool = false
     @State private var copiedFeedback: Bool = false
 
     public init(router: SieloRouter) {
@@ -275,7 +276,7 @@ public struct ListenTogetherScreen: View {
                     if room.isHost && room.participants.count > 1 {
                         showHostTransferDialog = true
                     } else {
-                        manager.leaveRoom(intentional: true)
+                        showLeaveConfirmation = true
                     }
                 } label: {
                     Image(systemName: "rectangle.portrait.and.arrow.right")
@@ -284,7 +285,7 @@ public struct ListenTogetherScreen: View {
                         .background(SieloColors.oxfordBlue)
                         .clipShape(Circle())
                 }
-                .confirmationDialog("Leave Room", isPresented: $showHostTransferDialog) {
+                .confirmationDialog("Leave Echo Room?", isPresented: $showHostTransferDialog) {
                     ForEach(room.participants.filter { $0.id != room.localUserId }) { other in
                         Button("Make \(other.name) Host & Leave") {
                             manager.transferHostAndLeave(to: other.id)
@@ -293,7 +294,15 @@ public struct ListenTogetherScreen: View {
                     Button("Leave Without Transfer", role: .destructive) {
                         manager.leaveRoom(intentional: true)
                     }
-                    Button("Cancel", role: .cancel) {}
+                    Button("Stay in Room", role: .cancel) {}
+                }
+                .alert("Leave Echo Room?", isPresented: $showLeaveConfirmation) {
+                    Button("Leave Room", role: .destructive) {
+                        manager.leaveRoom(intentional: true)
+                    }
+                    Button("Stay", role: .cancel) {}
+                } message: {
+                    Text("Are you sure you want to leave this listening session? Your previous song and queue will be restored.")
                 }
 
                 Button {
@@ -515,41 +524,49 @@ public struct ListenTogetherScreen: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
                     ForEach(room.messages) { msg in
-                        let isMine = msg.senderId == room.localUserId
-                        HStack {
-                            if isMine { Spacer(minLength: 40) }
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(msg.isHost ? "\(msg.senderName) • Host" : msg.senderName)
-                                    .font(SieloTypography.labelSmall)
-                                    .foregroundColor(SieloColors.sand)
-                                if let rText = msg.replyToText, let rSender = msg.replyToSender {
-                                    Text("Replying to \(rSender): \(rText)")
-                                        .font(.caption2)
-                                        .foregroundColor(SieloColors.textSecondary)
-                                        .lineLimit(1)
-                                        .padding(6)
-                                        .background(SieloColors.obsidianBlack.opacity(0.4))
-                                        .clipShape(RoundedRectangle(cornerRadius: 6))
-                                }
-                                Text(msg.text)
-                                    .font(SieloTypography.bodyMedium)
-                                    .foregroundColor(SieloColors.cream)
-                            }
-                            .padding(10)
-                            .background(isMine ? SieloColors.slateBlue.opacity(0.45) : SieloColors.oxfordBlue)
-                            .clipShape(RoundedRectangle(cornerRadius: 14))
-                            .contextMenu {
-                                Button { replyTarget = msg } label: { Label("Reply", systemImage: "arrowshape.turn.up.left") }
-                            }
-                            .gesture(
-                                DragGesture(minimumDistance: 24)
-                                    .onEnded { value in
-                                        if value.translation.width > 40 {
-                                            replyTarget = msg
-                                        }
+                        if msg.isSystemEvent {
+                            Text(msg.text)
+                                .font(SieloTypography.labelSmall)
+                                .foregroundColor(SieloColors.textSecondary)
+                                .frame(maxWidth: .infinity, alignment: .center)
+                                .padding(.vertical, 4)
+                        } else {
+                            let isMine = msg.senderId == room.localUserId
+                            HStack {
+                                if isMine { Spacer(minLength: 40) }
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(msg.isHost ? "\(msg.senderName) • Host" : msg.senderName)
+                                        .font(SieloTypography.labelSmall)
+                                        .foregroundColor(SieloColors.sand)
+                                    if let rText = msg.replyToText, let rSender = msg.replyToSender {
+                                        Text("Replying to \(rSender): \(rText)")
+                                            .font(.caption2)
+                                            .foregroundColor(SieloColors.textSecondary)
+                                            .lineLimit(1)
+                                            .padding(6)
+                                            .background(SieloColors.obsidianBlack.opacity(0.4))
+                                            .clipShape(RoundedRectangle(cornerRadius: 6))
                                     }
-                            )
-                            if !isMine { Spacer(minLength: 40) }
+                                    Text(msg.text)
+                                        .font(SieloTypography.bodyMedium)
+                                        .foregroundColor(SieloColors.cream)
+                                }
+                                .padding(10)
+                                .background(isMine ? SieloColors.slateBlue.opacity(0.45) : SieloColors.oxfordBlue)
+                                .clipShape(RoundedRectangle(cornerRadius: 14))
+                                .contextMenu {
+                                    Button { replyTarget = msg } label: { Label("Reply", systemImage: "arrowshape.turn.up.left") }
+                                }
+                                .gesture(
+                                    DragGesture(minimumDistance: 24)
+                                        .onEnded { value in
+                                            if value.translation.width > 40 {
+                                                replyTarget = msg
+                                            }
+                                        }
+                                )
+                                if !isMine { Spacer(minLength: 40) }
+                            }
                         }
                     }
                 }
@@ -625,6 +642,16 @@ public struct ListenTogetherScreen: View {
                         .padding(.vertical, 8)
                         .background(SieloColors.oxfordBlue)
                         .clipShape(Capsule())
+                }
+                if room.queue.count > 1 {
+                    Button { manager.shuffleRoomQueue() } label: {
+                        Image(systemName: "shuffle")
+                            .font(SieloTypography.labelMedium)
+                            .foregroundColor(SieloColors.sand)
+                            .padding(9)
+                            .background(SieloColors.oxfordBlue)
+                            .clipShape(Circle())
+                    }
                 }
                 Spacer()
             }
