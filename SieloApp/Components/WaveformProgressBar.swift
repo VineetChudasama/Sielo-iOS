@@ -13,14 +13,14 @@ public struct WaveformProgressBar: View {
     @State private var isDragging = false
     @State private var dragProgress: Double = 0
 
-    private let barCount = 42
-    private let amplitudes: [CGFloat] = [
-        0.35, 0.55, 0.72, 0.45, 0.88, 0.64, 0.92, 0.50, 0.40, 0.78,
-        0.85, 0.58, 0.42, 0.95, 0.70, 0.48, 0.82, 0.62, 0.36, 0.74,
-        0.90, 0.52, 0.68, 0.84, 0.44, 0.60, 0.94, 0.76, 0.46, 0.80,
-        0.54, 0.70, 0.86, 0.40, 0.66, 0.90, 0.50, 0.75, 0.58, 0.42,
-        0.65, 0.38
-    ]
+    private let barCount = 64
+
+    private func amplitude(at index: Int) -> CGFloat {
+        let t = Double(index) / Double(max(1, barCount - 1))
+        let wave1 = abs(sin(t * .pi * 3.5 + 0.6))
+        let wave2 = abs(cos(t * .pi * 7.0)) * 0.35
+        return min(1.0, max(0.20, CGFloat(0.22 + wave1 * 0.65 + wave2 * 0.25)))
+    }
 
     public init(
         currentMs: Int64,
@@ -41,14 +41,14 @@ public struct WaveformProgressBar: View {
         let activeProgress = isDragging ? dragProgress : baseProgress
 
         GeometryReader { geo in
-            HStack(spacing: 3) {
+            HStack(spacing: 2.5) {
                 ForEach(0..<barCount, id: \.self) { index in
                     let threshold = Double(index) / Double(barCount)
                     let isActive = threshold <= activeProgress
-                    let heightFactor = amplitudes[index % amplitudes.count]
+                    let heightFactor = amplitude(at: index)
                     Capsule()
                         .fill(isActive ? accentColor : SieloColors.slateBlue.opacity(0.42))
-                        .frame(height: max(5, geo.size.height * heightFactor))
+                        .frame(width: 2.5, height: max(6, geo.size.height * heightFactor))
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)

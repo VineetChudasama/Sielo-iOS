@@ -393,31 +393,51 @@ public struct HomeScreen: View {
             container.playerManager.playTrack(track)
         } label: {
             VStack(alignment: .leading, spacing: 6) {
-                ZStack(alignment: .topTrailing) {
-                    TrackArtworkView(title: track.title, artist: track.artist, urlString: track.thumbnailUrl, size: 138, cornerRadius: 16)
-                    Button {
-                        selectedActionTrack = track
-                    } label: {
-                        Image(systemName: "ellipsis")
-                            .font(.caption)
+                ZStack {
+                    TrackArtworkView(title: track.title, artist: track.artist, urlString: track.thumbnailUrl, size: 146, cornerRadius: 16)
+
+                    // Centered translucent Play circle overlay matching Android
+                    ZStack {
+                        Circle()
+                            .fill(Color.black.opacity(0.48))
+                            .frame(width: 42, height: 42)
+                            .overlay(Circle().stroke(Color.white.opacity(0.25), lineWidth: 1))
+                        Image(systemName: "play.fill")
+                            .font(.system(size: 14, weight: .bold))
                             .foregroundColor(SieloColors.cream)
-                            .padding(6)
-                            .background(SieloColors.obsidianBlack.opacity(0.65))
-                            .clipShape(Circle())
+                            .offset(x: 1.5)
+                    }
+
+                    VStack {
+                        HStack {
+                            Spacer()
+                            Button {
+                                selectedActionTrack = track
+                            } label: {
+                                Image(systemName: "ellipsis")
+                                    .font(.caption)
+                                    .foregroundColor(SieloColors.cream)
+                                    .padding(6)
+                                    .background(SieloColors.obsidianBlack.opacity(0.65))
+                                    .clipShape(Circle())
+                            }
+                        }
+                        Spacer()
                     }
                     .padding(6)
                 }
+                .frame(width: 146, height: 146)
 
                 Text(track.title)
                     .font(SieloTypography.titleSmall)
                     .foregroundColor(SieloColors.cream)
                     .lineLimit(1)
-                Text(track.artist)
+                Text(trackSubtitle(track))
                     .font(SieloTypography.bodySmall)
                     .foregroundColor(SieloColors.textSecondary)
                     .lineLimit(1)
             }
-            .frame(width: 138)
+            .frame(width: 146)
         }
         .buttonStyle(.plain)
         .contextMenu {
@@ -425,6 +445,13 @@ public struct HomeScreen: View {
             Button { container.playerManager.appendToQueue(track) } label: { Label("Add to Queue", systemImage: "text.append") }
             Button { selectedActionTrack = track } label: { Label("More Actions", systemImage: "ellipsis.circle") }
         }
+    }
+
+    private func trackSubtitle(_ track: SieloTrack) -> String {
+        guard track.durationSeconds > 0 else { return track.artist }
+        let mins = track.durationSeconds / 60
+        let secs = track.durationSeconds % 60
+        return String(format: "%@ · %d:%02d", track.artist, mins, secs)
     }
 
     private func genreGradient(_ index: Int) -> LinearGradient {

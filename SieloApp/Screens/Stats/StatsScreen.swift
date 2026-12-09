@@ -30,11 +30,24 @@ public struct StatsScreen: View {
 
         ScrollView {
             VStack(spacing: 22) {
-                // Header & Timeframe Picker
-                HStack {
-                    Text("Listening Universe")
-                        .font(SieloFont.sora(size: 24, weight: .bold))
-                        .foregroundColor(SieloColors.cream)
+                // Header & Timeframe Picker matching Android Screenshot 5
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("YOUR MUSIC UNIVERSE")
+                            .font(SieloFont.urbanist(size: 11, weight: .bold))
+                            .foregroundColor(SieloColors.sand.opacity(0.85))
+                            .tracking(1.4)
+                        HStack(spacing: 6) {
+                            Text("Listening")
+                                .foregroundColor(SieloColors.cream)
+                            Text("Stats")
+                                .foregroundColor(SieloColors.sand)
+                        }
+                        .font(SieloFont.sora(size: 26, weight: .bold))
+                        Text("More than numbers, it's a part of you.")
+                            .font(SieloTypography.bodySmall)
+                            .foregroundColor(SieloColors.textSecondary)
+                    }
                     Spacer()
                     Menu {
                         ForEach(StatsTimeframe.allCases) { tf in
@@ -47,40 +60,74 @@ public struct StatsScreen: View {
                             Image(systemName: "chevron.down")
                                 .font(.caption)
                         }
-                        .foregroundColor(SieloColors.sand)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
+                        .foregroundColor(SieloColors.cream)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
                         .background(SieloColors.oxfordBlue)
                         .clipShape(Capsule())
+                        .overlay(Capsule().stroke(SieloColors.borderGlass, lineWidth: 1))
                     }
                 }
 
-                // Planetary Orbiting Globe Hero (4 depth-sorted pearls orbiting tilted -22° around img_stats_globe)
-                MusicUniverseHeroView()
-                    .frame(height: 220)
+                // Planetary Orbiting Globe Hero with 4 Corner Stats matching Android Screenshot 5
+                ZStack {
+                    MusicUniverseHeroView()
+                        .frame(height: 250)
 
-                // 4 Planetary Stat Cards
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                    statCard(title: "Listening Time", value: formatDuration(totalTimeMs), icon: "clock.fill")
-                    statCard(title: "Unique Tracks", value: "\(uniqueSongs)", icon: "music.note")
-                    statCard(title: "Artists", value: "\(uniqueArtists)", icon: "person.2.fill")
-                    statCard(title: "Total Plays", value: "\(streamCount)", icon: "play.circle.fill")
-                }
-
-                // Vibe Radar Pentagon Section
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack {
-                        Text("Vibe Radar")
-                            .font(SieloTypography.headlineMedium)
-                            .foregroundColor(SieloColors.cream)
+                    VStack {
+                        HStack {
+                            cornerStat(value: formatDuration(totalTimeMs), label: timeframe.rawValue, showArrow: false, align: .leading)
+                            Spacer()
+                            cornerStat(value: "\(uniqueSongs)", label: "Tracks", showArrow: true, align: .trailing)
+                        }
                         Spacer()
-                        Text(radar.soundDnaSummary)
-                            .font(SieloTypography.labelMedium)
-                            .foregroundColor(SieloColors.sand)
+                        HStack {
+                            cornerStat(value: "\(uniqueArtists)", label: "Artists", showArrow: true, align: .leading)
+                            Spacer()
+                            cornerStat(value: "\(streamCount)", label: "Plays", showArrow: true, align: .trailing)
+                        }
                     }
+                    .padding(.vertical, 8)
+                }
+                .frame(height: 266)
+
+                // Vibe Radar Pentagon Section matching Android Screenshot 5
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 12) {
+                        ZStack {
+                            Circle()
+                                .fill(SieloColors.surfaceElevated)
+                                .frame(width: 38, height: 38)
+                            Image(systemName: "sparkle")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundColor(SieloColors.cream)
+                        }
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("LISTENING VIBE")
+                                .font(SieloFont.urbanist(size: 10, weight: .bold))
+                                .foregroundColor(SieloColors.textSecondary)
+                                .tracking(1.2)
+                            Text("Vibe Radar")
+                                .font(SieloFont.sora(size: 18, weight: .bold))
+                                .foregroundColor(SieloColors.cream)
+                        }
+                        Spacer()
+                        Text("· \(timeframe.rawValue)")
+                            .font(SieloTypography.labelSmall)
+                            .foregroundColor(SieloColors.cream)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(SieloColors.obsidianBlack.opacity(0.45))
+                            .clipShape(Capsule())
+                            .overlay(Capsule().stroke(SieloColors.borderGlass, lineWidth: 1))
+                    }
+
+                    Text("Your personal sound pattern across \(timeframe.rawValue).")
+                        .font(SieloTypography.bodySmall)
+                        .foregroundColor(SieloColors.textSecondary)
 
                     VibeRadarPentagonView(metrics: radar.metricsList, selectedId: $selectedMetricId)
-                        .frame(height: 240)
+                        .frame(height: 250)
 
                     if let selId = selectedMetricId,
                        let metric = radar.metricsList.first(where: { $0.id == selId }) {
@@ -98,10 +145,10 @@ public struct StatsScreen: View {
                         .clipShape(RoundedRectangle(cornerRadius: 12))
                     }
                 }
-                .padding(16)
+                .padding(18)
                 .background(SieloColors.oxfordBlue)
-                .clipShape(RoundedRectangle(cornerRadius: 20))
-                .overlay(RoundedRectangle(cornerRadius: 20).stroke(SieloColors.borderGlass, lineWidth: 1))
+                .clipShape(RoundedRectangle(cornerRadius: 22))
+                .overlay(RoundedRectangle(cornerRadius: 22).stroke(SieloColors.borderGlass, lineWidth: 1))
 
                 // When You Listen (Circadian Flow)
                 WhenYouListenCard(hourCounts: hourCounts)
@@ -179,22 +226,22 @@ public struct StatsScreen: View {
         }
     }
 
-    private func statCard(title: String, value: String, icon: String) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Image(systemName: icon)
-                .foregroundColor(SieloColors.sand)
-            Text(value)
-                .font(SieloTypography.headlineMedium)
-                .foregroundColor(SieloColors.cream)
-            Text(title)
-                .font(SieloTypography.labelMedium)
+    private func cornerStat(value: String, label: String, showArrow: Bool, align: HorizontalAlignment) -> some View {
+        VStack(alignment: align, spacing: 2) {
+            HStack(spacing: 4) {
+                Text(value)
+                    .font(SieloFont.sora(size: 20, weight: .bold))
+                    .foregroundColor(SieloColors.cream)
+                if showArrow {
+                    Image(systemName: "arrow.right")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(SieloColors.sand)
+                }
+            }
+            Text(label)
+                .font(SieloTypography.bodySmall)
                 .foregroundColor(SieloColors.textSecondary)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .background(SieloColors.oxfordBlue)
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(SieloColors.borderGlass, lineWidth: 1))
     }
 
     private func formatDuration(_ ms: Int64) -> String {
@@ -432,14 +479,19 @@ private struct VibeRadarPentagonView: View {
 
                 ForEach(Array(metrics.enumerated()), id: \.element.id) { i, metric in
                     let angle = (-90.0 + Double(i) * 72.0) * .pi / 180.0
-                    let labelR = radius + 24
+                    let labelR = radius + 28
                     let pt = CGPoint(x: center.x + CGFloat(cos(angle)) * labelR, y: center.y + CGFloat(sin(angle)) * labelR)
                     Button {
                         selectedId = (selectedId == metric.id) ? nil : metric.id
                     } label: {
-                        Text(metric.label)
-                            .font(SieloTypography.labelMedium)
-                            .foregroundColor(selectedId == metric.id ? SieloColors.sand : SieloColors.cream)
+                        VStack(spacing: 1) {
+                            Text(metric.label)
+                                .font(SieloTypography.labelSmall)
+                                .foregroundColor(selectedId == metric.id ? SieloColors.sand : SieloColors.cream)
+                            Text("\(Int(metric.value))")
+                                .font(SieloFont.urbanist(size: 11, weight: .bold))
+                                .foregroundColor(selectedId == metric.id ? SieloColors.sand : SieloColors.textSecondary)
+                        }
                     }
                     .position(pt)
                 }

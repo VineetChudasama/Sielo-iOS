@@ -19,19 +19,26 @@ public struct SearchScreen: View {
     @State private var isSearching = false
 
     private let filters = ["All", "Songs", "Artists"]
-    private let categories = ["Bollywood", "Punjabi", "Hip Hop", "Lo-Fi", "Pop", "Romantic", "Workout", "Party"]
+    private let categories = ["Pop & Hits", "Hip-Hop & R&B", "Bollywood", "Punjabi", "Lo-Fi", "Romantic", "Workout", "Party"]
 
     public init(router: SieloRouter) {
         self.router = router
     }
 
     public var body: some View {
-        VStack(spacing: 14) {
+        VStack(alignment: .leading, spacing: 14) {
+            // Top "Search" title matching Android Screenshot 6
+            Text("Search")
+                .font(SieloFont.sora(size: 28, weight: .bold))
+                .foregroundColor(SieloColors.cream)
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+
             // Search Bar
             HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass")
-                    .foregroundColor(SieloColors.sand)
-                TextField("Search songs, artists, albums...", text: $query)
+                    .foregroundColor(SieloColors.textSecondary)
+                TextField("Songs, artists, genres...", text: $query)
                     .font(SieloTypography.bodyLarge)
                     .foregroundColor(SieloColors.cream)
                     .submitLabel(.search)
@@ -49,12 +56,11 @@ public struct SearchScreen: View {
                     }
                 }
             }
-            .padding(12)
+            .padding(14)
             .background(SieloColors.oxfordBlue)
             .clipShape(RoundedRectangle(cornerRadius: 16))
             .overlay(RoundedRectangle(cornerRadius: 16).stroke(SieloColors.borderGlass, lineWidth: 1))
             .padding(.horizontal, 16)
-            .padding(.top, 12)
 
             if query.isEmpty {
                 ScrollView {
@@ -62,7 +68,7 @@ public struct SearchScreen: View {
                         if !recentQueries.isEmpty {
                             HStack {
                                 Text("Recent Searches")
-                                    .font(SieloTypography.headlineSmall)
+                                    .font(SieloFont.sora(size: 18, weight: .bold))
                                     .foregroundColor(SieloColors.cream)
                                 Spacer()
                                 Button("Clear all") {
@@ -72,38 +78,76 @@ public struct SearchScreen: View {
                                     }
                                 }
                                 .font(SieloTypography.labelMedium)
-                                .foregroundColor(SieloColors.sand)
+                                .foregroundColor(SieloColors.textSecondary)
                             }
 
-                            FlowLayout(items: recentQueries.prefix(8).map { $0 }) { q in
-                                Button {
-                                    query = q
-                                    Task { await performSearch() }
-                                } label: {
-                                    Text(q)
-                                        .font(SieloTypography.labelMedium)
-                                        .foregroundColor(SieloColors.cream)
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 10) {
+                                    ForEach(recentQueries.prefix(10), id: \.self) { q in
+                                        HStack(spacing: 8) {
+                                            Button {
+                                                query = q
+                                                Task { await performSearch() }
+                                            } label: {
+                                                HStack(spacing: 6) {
+                                                    Image(systemName: "magnifyingglass")
+                                                        .font(.caption2)
+                                                        .foregroundColor(SieloColors.textSecondary)
+                                                    Text(q)
+                                                        .font(SieloTypography.labelMedium)
+                                                        .foregroundColor(SieloColors.cream)
+                                                }
+                                            }
+                                            Button {
+                                                recentQueries.removeAll { $0 == q }
+                                            } label: {
+                                                Image(systemName: "xmark")
+                                                    .font(.system(size: 10, weight: .bold))
+                                                    .foregroundColor(SieloColors.textSecondary)
+                                            }
+                                        }
                                         .padding(.horizontal, 12)
-                                        .padding(.vertical, 6)
+                                        .padding(.vertical, 8)
                                         .background(SieloColors.oxfordBlue)
                                         .clipShape(Capsule())
+                                        .overlay(Capsule().stroke(SieloColors.borderGlass, lineWidth: 1))
+                                    }
                                 }
                             }
                         }
 
                         if !recentPlayedFromSearch.isEmpty {
-                            Text("Recently Played & Searched")
-                                .font(SieloTypography.headlineSmall)
-                                .foregroundColor(SieloColors.cream)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("Recently Played & Searched")
+                                    .font(SieloFont.sora(size: 18, weight: .bold))
+                                    .foregroundColor(SieloColors.cream)
+                                Text("Quick replay from your recent searches")
+                                    .font(SieloTypography.bodySmall)
+                                    .foregroundColor(SieloColors.textSecondary)
+                            }
 
                             ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 12) {
+                                HStack(spacing: 14) {
                                     ForEach(recentPlayedFromSearch) { item in
                                         Button {
                                             container.playerManager.playTrack(item)
                                         } label: {
                                             VStack(alignment: .leading, spacing: 6) {
-                                                TrackArtworkView(title: item.title, artist: item.artist, urlString: item.thumbnailUrl, size: 112, cornerRadius: 14)
+                                                ZStack {
+                                                    TrackArtworkView(title: item.title, artist: item.artist, urlString: item.thumbnailUrl, size: 138, cornerRadius: 16)
+                                                    ZStack {
+                                                        Circle()
+                                                            .fill(Color.black.opacity(0.48))
+                                                            .frame(width: 40, height: 40)
+                                                            .overlay(Circle().stroke(Color.white.opacity(0.25), lineWidth: 1))
+                                                        Image(systemName: "play.fill")
+                                                            .font(.system(size: 13, weight: .bold))
+                                                            .foregroundColor(SieloColors.cream)
+                                                            .offset(x: 1.5)
+                                                    }
+                                                }
+                                                .frame(width: 138, height: 138)
+
                                                 Text(item.title)
                                                     .font(SieloTypography.titleSmall)
                                                     .foregroundColor(SieloColors.cream)
@@ -113,7 +157,7 @@ public struct SearchScreen: View {
                                                     .foregroundColor(SieloColors.textSecondary)
                                                     .lineLimit(1)
                                             }
-                                            .frame(width: 112)
+                                            .frame(width: 138)
                                         }
                                         .buttonStyle(.plain)
                                     }
@@ -122,7 +166,7 @@ public struct SearchScreen: View {
                         }
 
                         Text("Browse Categories")
-                            .font(SieloTypography.headlineSmall)
+                            .font(SieloFont.sora(size: 18, weight: .bold))
                             .foregroundColor(SieloColors.cream)
 
                         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
@@ -130,18 +174,18 @@ public struct SearchScreen: View {
                                 Button {
                                     router.push(.searchCategory(cat))
                                 } label: {
-                                    ZStack(alignment: .bottomTrailing) {
-                                        Text(cat)
-                                            .font(SieloTypography.titleSmall)
-                                            .foregroundColor(SieloColors.cream)
-                                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                                            .padding(16)
+                                    ZStack(alignment: .bottomLeading) {
                                         Image(systemName: "music.quarternote.3")
-                                            .font(.title2)
-                                            .foregroundColor(SieloColors.cream.opacity(0.25))
+                                            .font(.system(size: 34))
+                                            .foregroundColor(SieloColors.cream.opacity(0.18))
+                                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                                             .padding(12)
+                                        Text(cat)
+                                            .font(SieloFont.sora(size: 16, weight: .bold))
+                                            .foregroundColor(SieloColors.cream)
+                                            .padding(16)
                                     }
-                                    .frame(height: 82)
+                                    .frame(height: 98)
                                     .background(categoryGradient(index: idx))
                                     .clipShape(RoundedRectangle(cornerRadius: 16))
                                 }

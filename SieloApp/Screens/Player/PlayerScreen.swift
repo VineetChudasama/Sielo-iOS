@@ -29,7 +29,7 @@ public struct PlayerScreen: View {
         let state = playerManager.playbackState
 
         VStack(spacing: 0) {
-            // Top Handle + Page Indicator + Close
+            // Top Bar matching Android: X (left), "Now Playing" (center), Queue icon (right)
             HStack {
                 Button {
                     if selectedPage != 1 {
@@ -38,33 +38,51 @@ public struct PlayerScreen: View {
                         onClose()
                     }
                 } label: {
-                    Image(systemName: selectedPage != 1 ? "chevron.left" : "chevron.down")
-                        .font(.system(size: 18, weight: .semibold))
+                    Image(systemName: selectedPage != 1 ? "chevron.left" : "xmark")
+                        .font(.system(size: 18, weight: .medium))
                         .foregroundColor(SieloColors.cream)
-                        .padding(10)
+                        .frame(width: 40, height: 40)
                 }
 
                 Spacer()
 
-                // Page switcher pills
-                HStack(spacing: 14) {
-                    pagePill("Lyrics", index: 0)
-                    pagePill("Player", index: 1)
-                    pagePill("Queue", index: 2)
-                }
+                Text(selectedPage == 0 ? "Lyrics" : (selectedPage == 2 ? "Queue" : "Now Playing"))
+                    .font(SieloFont.urbanist(size: 18, weight: .bold))
+                    .foregroundColor(SieloColors.cream)
 
                 Spacer()
 
-                Button {
-                    Task { await playerManager.toggleCurrentTrackFavorite() }
-                } label: {
-                    Image(systemName: playerManager.isCurrentTrackFavorite ? "heart.fill" : "heart")
-                        .font(.system(size: 18))
-                        .foregroundColor(playerManager.isCurrentTrackFavorite ? SieloColors.sand : SieloColors.cream)
-                        .padding(10)
+                HStack(spacing: 4) {
+                    if selectedPage == 2 {
+                        Button {
+                            playerManager.toggleShuffle()
+                        } label: {
+                            Image(systemName: "shuffle")
+                                .font(.system(size: 16, weight: .medium))
+                                .foregroundColor(state.isShuffle ? SieloColors.sand : SieloColors.textSecondary)
+                                .frame(width: 34, height: 34)
+                        }
+                        Button {
+                            Task { await playerManager.toggleCurrentTrackFavorite() }
+                        } label: {
+                            Image(systemName: playerManager.isCurrentTrackFavorite ? "heart.fill" : "heart")
+                                .font(.system(size: 16, weight: .medium))
+                                .foregroundColor(playerManager.isCurrentTrackFavorite ? SieloColors.sand : SieloColors.cream)
+                                .frame(width: 34, height: 34)
+                        }
+                    } else {
+                        Button {
+                            withAnimation { selectedPage = 2 }
+                        } label: {
+                            Image(systemName: "text.line.first.and.arrowtriangle.forward")
+                                .font(.system(size: 18, weight: .medium))
+                                .foregroundColor(SieloColors.cream)
+                                .frame(width: 40, height: 40)
+                        }
+                    }
                 }
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 16)
             .padding(.top, 8)
 
             TabView(selection: $selectedPage) {
@@ -120,79 +138,121 @@ public struct PlayerScreen: View {
         }
     }
 
-    private func pagePill(_ title: String, index: Int) -> some View {
-        Button {
-            withAnimation { selectedPage = index }
-        } label: {
-            Text(title)
-                .font(SieloTypography.labelMedium)
-                .foregroundColor(selectedPage == index ? SieloColors.obsidianBlack : SieloColors.textSecondary)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 5)
-                .background(selectedPage == index ? SieloColors.sand : Color.clear)
-                .clipShape(Capsule())
-        }
-    }
-
     // MARK: - Page 1: Vinyl Now Playing
 
     private func nowPlayingPageView(state: PlaybackState) -> some View {
-        VStack(spacing: 24) {
+        VStack(spacing: 26) {
             Spacer()
 
-            // Rotating Vinyl Disc
+            // Rotating Vinyl Disc + Tonearm + Glowing Stylus Tip
             ZStack {
+                // Ambient radial glow behind the vinyl
                 Circle()
-                    .fill(SieloColors.oxfordBlue)
-                    .frame(width: 270, height: 270)
-                    .overlay(Circle().stroke(SieloColors.slateBlue.opacity(0.5), lineWidth: 2))
+                    .fill(
+                        RadialGradient(
+                            colors: [SieloColors.sand.opacity(0.24), glowLoader.glowColor.opacity(0.14), Color.clear],
+                            center: .center,
+                            startRadius: 80,
+                            endRadius: 185
+                        )
+                    )
+                    .frame(width: 340, height: 340)
 
-                if let urlStr = state.currentTrack?.thumbnailUrl, let url = URL(string: urlStr) {
-                    AsyncImage(url: url) { phase in
-                        if case .success(let img) = phase {
-                            img.resizable().scaledToFill()
-                        } else {
-                            Circle().fill(SieloColors.surfaceElevated)
-                        }
+                // Spinning Vinyl Record
+                ZStack {
+                    // Outer Sand Halo Ring
+                    Circle()
+                        .stroke(SieloColors.sand.opacity(0.65), lineWidth: 5)
+                        .frame(width: 256, height: 256)
+
+                    // Black Vinyl Disc
+                    Circle()
+                        .fill(
+                            RadialGradient(
+                                colors: [Color(red: 0.14, green: 0.14, blue: 0.16), Color(red: 0.04, green: 0.04, blue: 0.05)],
+                                center: .center,
+                                startRadius: 45,
+                                endRadius: 126
+                            )
+                        )
+                        .frame(width: 248, height: 248)
+
+                    // Subtle diagonal light sheen
+                    Circle()
+                        .fill(
+                            AngularGradient(
+                                colors: [Color.white.opacity(0.08), Color.clear, Color.white.opacity(0.06), Color.clear],
+                                center: .center
+                            )
+                        )
+                        .frame(width: 246, height: 246)
+
+                    // Concentric Vinyl Grooves
+                    ForEach([76.0, 90.0, 102.0, 114.0], id: \.self) { r in
+                        Circle()
+                            .stroke(Color.white.opacity(0.07), lineWidth: 0.8)
+                            .frame(width: r * 2, height: r * 2)
                     }
-                    .frame(width: 220, height: 220)
-                    .clipShape(Circle())
+
+                    // Center Album Art Label
+                    if let urlStr = state.currentTrack?.thumbnailUrl, let url = URL(string: urlStr) {
+                        AsyncImage(url: url) { phase in
+                            if case .success(let img) = phase {
+                                img.resizable().scaledToFill()
+                            } else {
+                                Circle().fill(SieloColors.surfaceElevated)
+                            }
+                        }
+                        .frame(width: 128, height: 128)
+                        .clipShape(Circle())
+                    } else {
+                        Circle()
+                            .fill(SieloColors.oxfordBlue)
+                            .frame(width: 128, height: 128)
+                    }
+
+                    // Spindle Center Hole
+                    Circle()
+                        .fill(SieloColors.obsidianBlack)
+                        .frame(width: 16, height: 16)
+                        .overlay(Circle().stroke(Color.white.opacity(0.25), lineWidth: 1))
+                }
+                .rotationEffect(.degrees(vinylAngle))
+                .task(id: state.isPlaying) {
+                    guard state.isPlaying else { return }
+                    while !Task.isCancelled && state.isPlaying {
+                        try? await Task.sleep(nanoseconds: 16_000_000)
+                        vinylAngle = (vinylAngle + 0.5).truncatingRemainder(dividingBy: 360)
+                    }
                 }
 
-                Circle()
-                    .fill(SieloColors.obsidianBlack)
-                    .frame(width: 38, height: 38)
-                    .overlay(Circle().stroke(SieloColors.sand, lineWidth: 2))
+                // Curved Tonearm + Glowing Stylus Tip
+                tonearmOverlay(isPlaying: state.isPlaying)
+                    .frame(width: 300, height: 280)
+                    .allowsHitTesting(false)
             }
-            .rotationEffect(.degrees(vinylAngle))
-            .task(id: state.isPlaying) {
-                guard state.isPlaying else { return }
-                while !Task.isCancelled && state.isPlaying {
-                    try? await Task.sleep(nanoseconds: 16_000_000)
-                    vinylAngle = (vinylAngle + 0.5).truncatingRemainder(dividingBy: 360)
-                }
-            }
+            .frame(height: 280)
 
             // Track Info
             VStack(spacing: 6) {
                 Text(state.currentTrack?.title ?? "Not Playing")
-                    .font(SieloTypography.headlineMedium)
+                    .font(SieloFont.urbanist(size: 21, weight: .bold))
                     .foregroundColor(SieloColors.cream)
                     .lineLimit(1)
                 Text(state.currentTrack?.artist ?? "")
-                    .font(SieloTypography.bodyLarge)
+                    .font(SieloFont.urbanist(size: 14, weight: .regular))
                     .foregroundColor(SieloColors.textSecondary)
                     .lineLimit(1)
             }
             .padding(.horizontal, 24)
 
             // Waveform Scrubber
-            VStack(spacing: 6) {
+            VStack(spacing: 8) {
                 WaveformProgressBar(
                     currentMs: state.currentPositionMs,
                     durationMs: state.durationMs,
                     isPlaying: state.isPlaying,
-                    accentColor: glowLoader.glowColor,
+                    accentColor: SieloColors.sand,
                     onSeek: { playerManager.seekTo($0) }
                 )
 
@@ -201,44 +261,116 @@ public struct PlayerScreen: View {
                     Spacer()
                     Text(formatMs(state.durationMs))
                 }
-                .font(SieloTypography.labelSmall)
+                .font(SieloFont.urbanist(size: 12, weight: .medium))
                 .foregroundColor(SieloColors.textSecondary)
             }
-            .padding(.horizontal, 28)
+            .padding(.horizontal, 24)
 
-            // Controls: Shuffle, Prev, Play/Pause, Next, Loop
-            HStack(spacing: 28) {
-                Button { playerManager.toggleShuffle() } label: {
-                    Image(systemName: "shuffle")
-                        .font(.system(size: 18))
-                        .foregroundColor(state.isShuffle ? SieloColors.sand : SieloColors.textSecondary)
-                }
-                Button { playerManager.skipPrevious() } label: {
-                    Image(systemName: "backward.end.fill")
-                        .font(.system(size: 26))
+            // Bottom 5 Controls: Lyrics icon, Prev circle, Play/Pause Sand circle, Next circle, Loop icon
+            HStack(spacing: 22) {
+                Button {
+                    withAnimation { selectedPage = 0 }
+                } label: {
+                    Image(systemName: "waveform")
+                        .font(.system(size: 18, weight: .medium))
                         .foregroundColor(SieloColors.cream)
+                        .frame(width: 40, height: 40)
                 }
-                Button { playerManager.togglePlayPause() } label: {
+
+                Button { playerManager.skipPrevious() } label: {
                     ZStack {
-                        Circle().fill(SieloColors.sand).frame(width: 68, height: 68)
-                        Image(systemName: state.isPlaying ? "pause.fill" : "play.fill")
-                            .font(.system(size: 26, weight: .bold))
-                            .foregroundColor(SieloColors.obsidianBlack)
+                        Circle()
+                            .fill(SieloColors.oxfordBlue.opacity(0.9))
+                            .frame(width: 52, height: 52)
+                            .overlay(Circle().stroke(SieloColors.slateBlue.opacity(0.35), lineWidth: 1))
+                        Image(systemName: "backward.end.fill")
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundColor(SieloColors.cream)
                     }
                 }
-                Button { playerManager.skipNext() } label: {
-                    Image(systemName: "forward.end.fill")
-                        .font(.system(size: 26))
-                        .foregroundColor(SieloColors.cream)
+
+                Button { playerManager.togglePlayPause() } label: {
+                    ZStack {
+                        Circle()
+                            .fill(SieloColors.sand)
+                            .frame(width: 70, height: 70)
+                            .shadow(color: SieloColors.sand.opacity(0.28), radius: 12, x: 0, y: 4)
+                        Image(systemName: state.isPlaying ? "pause.fill" : "play.fill")
+                            .font(.system(size: 24, weight: .bold))
+                            .foregroundColor(SieloColors.obsidianBlack)
+                            .offset(x: state.isPlaying ? 0 : 2)
+                    }
                 }
+
+                Button { playerManager.skipNext() } label: {
+                    ZStack {
+                        Circle()
+                            .fill(SieloColors.oxfordBlue.opacity(0.9))
+                            .frame(width: 52, height: 52)
+                            .overlay(Circle().stroke(SieloColors.slateBlue.opacity(0.35), lineWidth: 1))
+                        Image(systemName: "forward.end.fill")
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundColor(SieloColors.cream)
+                    }
+                }
+
                 Button { playerManager.toggleLoop() } label: {
                     Image(systemName: state.isLooping ? "repeat.1" : "repeat")
-                        .font(.system(size: 18))
-                        .foregroundColor(state.isLooping ? SieloColors.sand : SieloColors.textSecondary)
+                        .font(.system(size: 18, weight: .medium))
+                        .foregroundColor(state.isLooping ? SieloColors.sand : SieloColors.cream)
+                        .frame(width: 40, height: 40)
                 }
             }
+            .padding(.bottom, 12)
 
             Spacer()
+        }
+    }
+
+    private func tonearmOverlay(isPlaying: Bool) -> some View {
+        ZStack {
+            // Pivot ring at top-right
+            Circle()
+                .fill(SieloColors.oxfordBlue)
+                .frame(width: 22, height: 22)
+                .overlay(Circle().stroke(SieloColors.slateBlue.opacity(0.6), lineWidth: 2))
+                .position(x: 276, y: 54)
+
+            // Secondary rest pin lower-right
+            Circle()
+                .fill(SieloColors.obsidianBlack)
+                .frame(width: 14, height: 14)
+                .overlay(Circle().stroke(SieloColors.slateBlue.opacity(0.5), lineWidth: 1.5))
+                .position(x: 268, y: 178)
+
+            // Curved arm + glowing stylus tip rotating around pivot
+            ZStack {
+                Path { path in
+                    path.move(to: CGPoint(x: 276, y: 54))
+                    path.addQuadCurve(
+                        to: CGPoint(x: 204, y: 142),
+                        control: CGPoint(x: 268, y: 108)
+                    )
+                }
+                .stroke(
+                    LinearGradient(
+                        colors: [SieloColors.slateBlue.opacity(0.9), SieloColors.cream.opacity(0.65)],
+                        startPoint: .topTrailing,
+                        endPoint: .bottomLeading
+                    ),
+                    style: StrokeStyle(lineWidth: 3.5, lineCap: .round)
+                )
+
+                // Glowing stylus head
+                Circle()
+                    .fill(SieloColors.sand)
+                    .frame(width: 10, height: 10)
+                    .shadow(color: SieloColors.sand, radius: 8)
+                    .shadow(color: Color.white.opacity(0.9), radius: 3)
+                    .position(x: 204, y: 142)
+            }
+            .rotationEffect(.degrees(isPlaying ? 0 : -18), anchor: UnitPoint(x: 276.0 / 300.0, y: 54.0 / 280.0))
+            .animation(.spring(response: 0.45, dampingFraction: 0.8), value: isPlaying)
         }
     }
 

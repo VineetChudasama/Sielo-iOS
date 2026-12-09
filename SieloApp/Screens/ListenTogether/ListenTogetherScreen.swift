@@ -17,6 +17,7 @@ public struct ListenTogetherScreen: View {
     @State private var selectedRoomTab: Int = 0 // 0 = Chat, 1 = Queue
     @State private var showQRModal: Bool = false
     @State private var showQRScanner: Bool = false
+    @State private var showQuickJoinSheet: Bool = false
     @State private var showAddTrackSheet: Bool = false
     @State private var showAddPlaylistSheet: Bool = false
     @State private var roomSearchQuery: String = ""
@@ -48,29 +49,26 @@ public struct ListenTogetherScreen: View {
     private var lobbyView: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                // Header
-                HStack {
+                // Header matching Android: "Listen Together" + subtitle + Shield circle
+                HStack(alignment: .center) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Echo")
-                            .font(SieloFont.sora(size: 30, weight: .bold))
+                        Text("Listen Together")
+                            .font(SieloFont.sora(size: 28, weight: .bold))
                             .foregroundColor(SieloColors.cream)
-                        Text("Listen Together in Real Time")
+                        Text("Synchronized audio streaming with friends")
                             .font(SieloTypography.bodyMedium)
                             .foregroundColor(SieloColors.textSecondary)
                     }
                     Spacer()
-                    HStack(spacing: 6) {
-                        Image(systemName: "lock.shield.fill")
-                            .font(.caption)
-                        Text("E2EE")
-                            .font(SieloTypography.labelSmall)
+                    ZStack {
+                        Circle()
+                            .fill(SieloColors.oxfordBlue)
+                            .frame(width: 42, height: 42)
+                            .overlay(Circle().stroke(SieloColors.borderGlass, lineWidth: 1))
+                        Image(systemName: "shield.fill")
+                            .font(.system(size: 17))
+                            .foregroundColor(SieloColors.sand)
                     }
-                    .foregroundColor(SieloColors.sageGreen)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(SieloColors.oxfordBlue)
-                    .clipShape(Capsule())
-                    .overlay(Capsule().stroke(SieloColors.sageGreen.opacity(0.4), lineWidth: 1))
                 }
 
                 // Pending Rejoin Session
@@ -105,104 +103,128 @@ public struct ListenTogetherScreen: View {
                     .overlay(RoundedRectangle(cornerRadius: 16).stroke(SieloColors.sand.opacity(0.4), lineWidth: 1))
                 }
 
-                // Create Room Hero Card
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack(spacing: 10) {
-                        Image(systemName: "dot.radiowaves.left.and.right")
-                            .font(.title2)
-                            .foregroundColor(SieloColors.sand)
-                        Text("Host a Listening Room")
-                            .font(SieloTypography.headlineSmall)
-                            .foregroundColor(SieloColors.cream)
+                // Start a Live Session Hero Card matching Android
+                VStack(alignment: .leading, spacing: 16) {
+                    HStack(spacing: 14) {
+                        ZStack {
+                            Circle()
+                                .fill(SieloColors.surfaceElevated)
+                                .frame(width: 54, height: 54)
+                                .overlay(Circle().stroke(SieloColors.borderGlass, lineWidth: 1))
+                            Image(systemName: "headphones")
+                                .font(.system(size: 22, weight: .semibold))
+                                .foregroundColor(SieloColors.cream)
+                        }
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Start a Live Session")
+                                .font(SieloFont.sora(size: 18, weight: .bold))
+                                .foregroundColor(SieloColors.cream)
+                            Text("Private Listening Room")
+                                .font(SieloTypography.bodySmall)
+                                .foregroundColor(SieloColors.textSecondary)
+                        }
                     }
-                    Text("Start a zero-knowledge AES-256-GCM encrypted room and invite friends via 6-character code, link, or QR.")
+
+                    Text("Create a private room. Share via dynamic QR code or link to listen simultaneously with live chat and collaborative queue.")
                         .font(SieloTypography.bodySmall)
                         .foregroundColor(SieloColors.textSecondary)
+                        .lineSpacing(3)
 
                     Button {
                         let name = container.userManager.currentUser?.name ?? "Host"
                         manager.createRoom(userName: name)
                     } label: {
-                        HStack {
-                            Image(systemName: "plus.circle.fill")
-                            Text("Create Room")
-                                .font(SieloTypography.titleSmall)
-                        }
-                        .foregroundColor(SieloColors.obsidianBlack)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .background(SieloColors.sand)
-                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                        Text("Create Private Room")
+                            .font(SieloFont.urbanist(size: 15, weight: .bold))
+                            .foregroundColor(SieloColors.obsidianBlack)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
+                            .background(SieloColors.sand)
+                            .clipShape(RoundedRectangle(cornerRadius: 14))
                     }
                 }
-                .padding(18)
-                .background(
-                    LinearGradient(
-                        colors: [SieloColors.oxfordBlue, SieloColors.surfaceElevated],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-                .clipShape(RoundedRectangle(cornerRadius: 20))
-                .overlay(RoundedRectangle(cornerRadius: 20).stroke(SieloColors.borderGlass, lineWidth: 1))
+                .padding(20)
+                .background(SieloColors.oxfordBlue)
+                .clipShape(RoundedRectangle(cornerRadius: 22))
+                .overlay(RoundedRectangle(cornerRadius: 22).stroke(SieloColors.borderGlass, lineWidth: 1))
 
-                // Join Room Card
+                // Join a Session 2-column cards matching Android
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Join a Room")
-                        .font(SieloTypography.titleMedium)
+                    Text("Join a Session")
+                        .font(SieloFont.sora(size: 18, weight: .bold))
                         .foregroundColor(SieloColors.cream)
 
-                    HStack(spacing: 10) {
-                        TextField("Code (e.g. A1B2C3) or link", text: $roomCodeInput)
-                            .foregroundColor(SieloColors.cream)
-                            .textInputAutocapitalization(.characters)
-                            .padding(12)
-                            .background(SieloColors.obsidianBlack.opacity(0.6))
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
-
-                        Button("Join") {
-                            let name = container.userManager.currentUser?.name ?? "Listener"
-                            _ = manager.joinRoom(rawInput: roomCodeInput, userName: name)
+                    HStack(spacing: 12) {
+                        Button {
+                            showQRScanner = true
+                        } label: {
+                            VStack(alignment: .leading, spacing: 12) {
+                                Image(systemName: "qrcode.viewfinder")
+                                    .font(.system(size: 22))
+                                    .foregroundColor(SieloColors.textSecondary)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text("Scan QR Code")
+                                        .font(SieloTypography.titleSmall)
+                                        .foregroundColor(SieloColors.cream)
+                                    Text("Camera & Gallery")
+                                        .font(SieloTypography.bodySmall)
+                                        .foregroundColor(SieloColors.textSecondary)
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(16)
+                            .background(SieloColors.oxfordBlue)
+                            .clipShape(RoundedRectangle(cornerRadius: 18))
+                            .overlay(RoundedRectangle(cornerRadius: 18).stroke(SieloColors.borderGlass, lineWidth: 1))
                         }
-                        .font(SieloTypography.titleSmall)
-                        .foregroundColor(SieloColors.obsidianBlack)
-                        .padding(.horizontal, 18)
-                        .padding(.vertical, 12)
-                        .background(SieloColors.sand)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                    }
+                        .buttonStyle(.plain)
 
-                    Button {
-                        showQRScanner = true
-                    } label: {
-                        HStack {
-                            Image(systemName: "qrcode.viewfinder")
-                            Text("Scan Room QR Code")
-                                .font(SieloTypography.labelLarge)
+                        Button {
+                            showQuickJoinSheet = true
+                        } label: {
+                            VStack(alignment: .leading, spacing: 12) {
+                                Image(systemName: "rectangle.portrait.and.arrow.right")
+                                    .font(.system(size: 22))
+                                    .foregroundColor(SieloColors.textSecondary)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text("Quick Join")
+                                        .font(SieloTypography.titleSmall)
+                                        .foregroundColor(SieloColors.cream)
+                                    Text("Join with Room ID")
+                                        .font(SieloTypography.bodySmall)
+                                        .foregroundColor(SieloColors.textSecondary)
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(16)
+                            .background(SieloColors.oxfordBlue)
+                            .clipShape(RoundedRectangle(cornerRadius: 18))
+                            .overlay(RoundedRectangle(cornerRadius: 18).stroke(SieloColors.borderGlass, lineWidth: 1))
                         }
-                        .foregroundColor(SieloColors.sand)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 11)
-                        .background(SieloColors.obsidianBlack.opacity(0.5))
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(SieloColors.slateBlue.opacity(0.5), lineWidth: 1))
+                        .buttonStyle(.plain)
                     }
                 }
+
+                // ROOM FEATURES bullet card matching Android
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("ROOM FEATURES")
+                        .font(SieloFont.urbanist(size: 11, weight: .bold))
+                        .foregroundColor(SieloColors.textSecondary)
+                        .tracking(1.2)
+
+                    roomFeatureBullet("Private Room (Zero Server Data Retention)")
+                    roomFeatureBullet("Sub-150ms Synchronized Audio Drift Correction")
+                    roomFeatureBullet("AES-256-GCM Encrypted Live Chat & Co-Queue")
+                    roomFeatureBullet("Cross-Platform Sync (iOS ↔ Android)")
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(18)
                 .background(SieloColors.oxfordBlue)
                 .clipShape(RoundedRectangle(cornerRadius: 20))
                 .overlay(RoundedRectangle(cornerRadius: 20).stroke(SieloColors.borderGlass, lineWidth: 1))
-
-                // Feature Cards
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                    featureCard(icon: "bolt.horizontal.fill", title: "Sub-150ms Sync", desc: "Continuous clock drift compensation")
-                    featureCard(icon: "lock.fill", title: "AES-256-GCM", desc: "End-to-end encrypted chat & queue")
-                    featureCard(icon: "music.note.list", title: "Co-Queueing", desc: "Build the room playlist together")
-                    featureCard(icon: "iphone.and.arrow.forward", title: "Cross-Platform", desc: "Sync seamlessly iOS ↔ Android")
-                }
             }
             .padding(18)
-            .padding(.bottom, 150)
+            .padding(.bottom, 160)
         }
         .sheet(isPresented: $showQRScanner) {
             QRScannerSheet { scanned in
@@ -211,26 +233,29 @@ public struct ListenTogetherScreen: View {
                 _ = manager.joinRoom(rawInput: scanned, userName: name)
             }
         }
+        .alert("Quick Join Room", isPresented: $showQuickJoinSheet) {
+            TextField("Room Code (e.g. A1B2C3) or Link", text: $roomCodeInput)
+                .textInputAutocapitalization(.characters)
+            Button("Join") {
+                let name = container.userManager.currentUser?.name ?? "Listener"
+                _ = manager.joinRoom(rawInput: roomCodeInput, userName: name)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Enter the 6-character Room ID or paste the invite link.")
+        }
     }
 
-    private func featureCard(icon: String, title: String, desc: String) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Image(systemName: icon)
-                .foregroundColor(SieloColors.sand)
-                .font(.title3)
-            Text(title)
-                .font(SieloTypography.titleSmall)
-                .foregroundColor(SieloColors.cream)
-            Text(desc)
-                .font(SieloTypography.bodySmall)
-                .foregroundColor(SieloColors.textSecondary)
-                .lineLimit(2)
+    private func roomFeatureBullet(_ text: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Circle()
+                .fill(SieloColors.sand)
+                .frame(width: 6, height: 6)
+                .padding(.top, 6)
+            Text(text)
+                .font(SieloTypography.bodyMedium)
+                .foregroundColor(SieloColors.cream.opacity(0.92))
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .background(SieloColors.oxfordBlue)
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(SieloColors.borderGlass, lineWidth: 1))
     }
 
     // MARK: - Active Room View

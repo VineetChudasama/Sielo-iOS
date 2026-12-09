@@ -30,44 +30,96 @@ public struct ProfileScreen: View {
 
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                // Header Card (mirrors ProfileScreen.kt)
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack(spacing: 14) {
-                        if let photoStr = user?.photoUrl, let photoUrl = URL(string: photoStr) {
-                            AsyncImage(url: photoUrl) { phase in
-                                if case .success(let img) = phase {
-                                    img.resizable().scaledToFill()
+                // Top Header matching Android: "PROFILE" + subtitle + Gear circle
+                HStack(alignment: .center) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("PROFILE")
+                            .font(SieloFont.sora(size: 26, weight: .bold))
+                            .foregroundColor(SieloColors.cream)
+                        Text("Your identity, taste & music vault")
+                            .font(SieloTypography.bodySmall)
+                            .foregroundColor(SieloColors.textSecondary)
+                    }
+                    Spacer()
+                    Button {
+                        router.push(.settings, in: .profile)
+                    } label: {
+                        ZStack {
+                            Circle()
+                                .fill(SieloColors.oxfordBlue)
+                                .frame(width: 42, height: 42)
+                                .overlay(Circle().stroke(SieloColors.borderGlass, lineWidth: 1))
+                            Image(systemName: "gearshape.fill")
+                                .font(.system(size: 16))
+                                .foregroundColor(SieloColors.sand)
+                        }
+                    }
+                }
+
+                // Header Card (mirrors ProfileScreen.kt + Screenshot 4)
+                VStack(alignment: .leading, spacing: 16) {
+                    HStack(spacing: 16) {
+                        // Circular avatar with Sand pencil edit badge at bottom-right
+                        ZStack(alignment: .bottomTrailing) {
+                            if let photoStr = user?.photoUrl, let photoUrl = URL(string: photoStr) {
+                                AsyncImage(url: photoUrl) { phase in
+                                    if case .success(let img) = phase {
+                                        img.resizable().scaledToFill()
+                                    } else {
+                                        initialAvatar(name: user?.name ?? "S")
+                                    }
+                                }
+                                .frame(width: 78, height: 78)
+                                .clipShape(Circle())
+                                .overlay(Circle().stroke(SieloColors.cream.opacity(0.6), lineWidth: 1.5))
+                            } else {
+                                initialAvatar(name: user?.name ?? "S")
+                                    .frame(width: 78, height: 78)
+                                    .overlay(Circle().stroke(SieloColors.cream.opacity(0.6), lineWidth: 1.5))
+                            }
+
+                            Button {
+                                if user != nil && user?.provider != .guest {
+                                    showEditProfile = true
                                 } else {
-                                    initialAvatar(name: user?.name ?? "S")
+                                    userManager.isAuthDialogOpen = true
+                                }
+                            } label: {
+                                ZStack {
+                                    Circle()
+                                        .fill(SieloColors.sand)
+                                        .frame(width: 24, height: 24)
+                                        .overlay(Circle().stroke(SieloColors.oxfordBlue, lineWidth: 2))
+                                    Image(systemName: "pencil")
+                                        .font(.system(size: 10, weight: .bold))
+                                        .foregroundColor(SieloColors.obsidianBlack)
                                 }
                             }
-                            .frame(width: 68, height: 68)
-                            .clipShape(Circle())
-                            .overlay(Circle().stroke(SieloColors.sand.opacity(0.6), lineWidth: 1.5))
-                        } else {
-                            initialAvatar(name: user?.name ?? "S")
                         }
 
-                        VStack(alignment: .leading, spacing: 3) {
-                            HStack(spacing: 5) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 6) {
                                 Text(user?.name ?? "Guest Listener")
                                     .font(SieloFont.sora(size: 20, weight: .bold))
                                     .foregroundColor(SieloColors.cream)
                                 if user != nil && user?.provider != .guest {
                                     Image(systemName: "checkmark.seal.fill")
                                         .font(.caption)
-                                        .foregroundColor(SieloColors.sand)
+                                        .foregroundColor(SieloColors.sageGreen)
                                 }
                             }
                             if let handle = user?.username, !handle.isEmpty {
                                 Text("@\(handle)")
                                     .font(SieloTypography.labelMedium)
-                                    .foregroundColor(SieloColors.sand)
-                            } else {
-                                Text(user?.email ?? "Not signed in")
+                                    .foregroundColor(SieloColors.textSecondary)
+                            } else if let email = user?.email, !email.isEmpty {
+                                Text(email)
                                     .font(SieloTypography.bodySmall)
                                     .foregroundColor(SieloColors.textSecondary)
                             }
+                            Text(user?.provider == .google ? "Google Account" : (user?.provider == .guest || user == nil ? "Guest Session" : "Sielo Account"))
+                                .font(SieloTypography.labelSmall)
+                                .foregroundColor(SieloColors.textSecondary.opacity(0.85))
                         }
 
                         Spacer()
@@ -76,93 +128,100 @@ public struct ProfileScreen: View {
                     if let bio = user?.bio, !bio.isEmpty {
                         Text(bio)
                             .font(SieloTypography.bodySmall)
-                            .foregroundColor(SieloColors.textSecondary)
+                            .foregroundColor(SieloColors.cream.opacity(0.9))
                             .lineLimit(3)
+                    } else {
+                        Text("Audiophile · Exploring soundscapes & timeless originals in 320kbps Hi-Fi")
+                            .font(SieloTypography.bodySmall)
+                            .foregroundColor(SieloColors.textSecondary)
+                            .lineLimit(2)
                     }
 
-                    HStack(spacing: 10) {
-                        if user != nil && user?.provider != .guest {
-                            Button {
+                    // 2 equal-width action buttons matching Android
+                    HStack(spacing: 12) {
+                        Button {
+                            if user != nil && user?.provider != .guest {
                                 showEditProfile = true
-                            } label: {
-                                Label("Edit Profile", systemImage: "pencil")
-                                    .font(SieloTypography.labelMedium)
-                                    .foregroundColor(SieloColors.cream)
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 7)
-                                    .background(SieloColors.surfaceElevated)
-                                    .clipShape(Capsule())
+                            } else {
+                                userManager.isAuthDialogOpen = true
                             }
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: user != nil && user?.provider != .guest ? "pencil" : "person.crop.circle.badge.plus")
+                                    .font(.system(size: 12, weight: .bold))
+                                Text(user != nil && user?.provider != .guest ? "EDIT PROFILE" : "SIGN IN")
+                                    .font(SieloFont.urbanist(size: 12, weight: .bold))
+                                    .tracking(0.6)
+                            }
+                            .foregroundColor(SieloColors.cream)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .background(SieloColors.obsidianBlack.opacity(0.35))
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(SieloColors.borderGlass, lineWidth: 1))
                         }
 
                         Button {
                             userManager.isOnboardingOpen = true
                         } label: {
-                            Label("Edit Taste", systemImage: "sparkles")
-                                .font(SieloTypography.labelMedium)
-                                .foregroundColor(SieloColors.sand)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 7)
-                                .background(SieloColors.surfaceElevated)
-                                .clipShape(Capsule())
-                        }
-
-                        Spacer()
-
-                        Button {
-                            if user == nil || user?.provider == .guest {
-                                userManager.isAuthDialogOpen = true
-                            } else {
-                                Task { await userManager.signOut() }
-                            }
-                        } label: {
-                            Text(user == nil || user?.provider == .guest ? "Sign In" : "Log Out")
-                                .font(SieloTypography.labelMedium)
-                                .foregroundColor(SieloColors.obsidianBlack)
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 7)
-                                .background(SieloColors.sand)
-                                .clipShape(Capsule())
+                            Text("EDIT TASTE")
+                                .font(SieloFont.urbanist(size: 12, weight: .bold))
+                                .tracking(0.6)
+                                .foregroundColor(SieloColors.cream)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
+                                .background(SieloColors.obsidianBlack.opacity(0.7))
+                                .clipShape(RoundedRectangle(cornerRadius: 12))
                         }
                     }
                 }
-                .padding(16)
+                .padding(18)
                 .background(SieloColors.oxfordBlue)
-                .clipShape(RoundedRectangle(cornerRadius: 20))
-                .overlay(RoundedRectangle(cornerRadius: 20).stroke(SieloColors.borderGlass, lineWidth: 1))
+                .clipShape(RoundedRectangle(cornerRadius: 22))
+                .overlay(RoundedRectangle(cornerRadius: 22).stroke(SieloColors.borderGlass, lineWidth: 1))
 
-                // Your Music Bento Grid (2x2 with instant Play on Liked Songs)
-                Text("Your Music")
-                    .font(SieloFont.sora(size: 20, weight: .bold))
-                    .foregroundColor(SieloColors.sand)
+                // YOUR MUSIC Bento Grid (2x2 matching Android Screenshot 4)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("YOUR MUSIC")
+                        .font(SieloFont.sora(size: 17, weight: .bold))
+                        .foregroundColor(SieloColors.cream)
+                    Text("Personal library, playlists & downloads")
+                        .font(SieloTypography.bodySmall)
+                        .foregroundColor(SieloColors.textSecondary)
+                }
 
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                    ZStack(alignment: .bottomTrailing) {
-                        bentoCard(title: "Liked Songs", subtitle: "\(favorites.count) tracks", icon: "heart.fill", accent: Color(hex: 0x6B2D5C)) {
+                    ZStack(alignment: .topTrailing) {
+                        bentoCard(title: "Liked Songs", subtitle: "\(favorites.count) tracks", icon: "heart.fill", accent: Color(hex: 0xE63946)) {
                             showLikedSheet = true
                         }
-                        if !favorites.isEmpty {
-                            Button {
-                                let tracks = favorites.map { SieloTrack(id: $0.id, title: $0.title, artist: $0.artist, thumbnailUrl: $0.thumbnailUrl) }
+                        Button {
+                            let tracks = favorites.map { SieloTrack(id: $0.id, title: $0.title, artist: $0.artist, thumbnailUrl: $0.thumbnailUrl) }
+                            if !tracks.isEmpty {
                                 container.playerManager.playAlbum(tracks: tracks)
-                            } label: {
-                                Image(systemName: "play.fill")
-                                    .font(.caption)
-                                    .foregroundColor(SieloColors.obsidianBlack)
-                                    .padding(9)
-                                    .background(SieloColors.sand)
-                                    .clipShape(Circle())
+                            } else {
+                                showLikedSheet = true
                             }
-                            .padding(10)
+                        } label: {
+                            ZStack {
+                                Circle()
+                                    .fill(SieloColors.sand)
+                                    .frame(width: 34, height: 34)
+                                Image(systemName: "play.fill")
+                                    .font(.system(size: 12, weight: .bold))
+                                    .foregroundColor(SieloColors.obsidianBlack)
+                                    .offset(x: 1)
+                            }
                         }
+                        .padding(14)
                     }
-                    bentoCard(title: "Playlists", subtitle: "\(playlistsRepo.playlists.count) lists", icon: "music.note.list", accent: SieloColors.slateBlue) {
+                    bentoCard(title: "Playlists", subtitle: "Custom mixes & vaults", icon: "music.note.list", accent: SieloColors.cream) {
                         router.push(.userPlaylists, in: .profile)
                     }
-                    bentoCard(title: "History", subtitle: "Recently played", icon: "clock.arrow.circlepath", accent: SieloColors.sageGreen) {
+                    bentoCard(title: "History", subtitle: "Recent plays", icon: "clock.arrow.circlepath", accent: SieloColors.textSecondary) {
                         showHistorySheet = true
                     }
-                    bentoCard(title: "Downloads", subtitle: "\(OfflineCacheManager.shared.getCachedTracks().count) cached", icon: "arrow.down.circle.fill", accent: SieloColors.sand) {
+                    bentoCard(title: "Downloads", subtitle: "Hi-Fi offline vault", icon: "icloud.and.arrow.down.fill", accent: Color(hex: 0x4EA8DE)) {
                         router.push(.playlistDetail(id: UserPlaylist.downloadedCacheId, title: "Downloaded Cache"), in: .profile)
                     }
                 }
