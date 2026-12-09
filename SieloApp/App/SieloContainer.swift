@@ -51,6 +51,8 @@ public final class SieloContainer: ObservableObject {
         })
         let autoplay = AutoplayQueueEngine(database: db, apiClient: apiClient)
         let dispatcher = ListeningEventDispatcher(apiClient: apiClient)
+        userMgr.database = db
+        userMgr.eventDispatcher = dispatcher
 
         self.playerManager = player
         self.settingsRepository = settings

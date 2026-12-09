@@ -369,6 +369,24 @@ public struct AuthDialogView: View {
                 .pickerStyle(.segmented)
 
                 if isRegister {
+                    HStack(spacing: 8) {
+                        Image(systemName: "lightbulb.fill")
+                            .foregroundColor(SieloColors.sand)
+                            .font(.caption)
+                        Text("Tip: Log in with the Google ID that you use on YouTube to get better song recommendations.")
+                            .font(SieloTypography.labelSmall)
+                            .foregroundColor(SieloColors.cream)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10)
+                    .background(SieloColors.sand.opacity(0.14))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12)
+                            .stroke(SieloColors.sand.opacity(0.35), lineWidth: 1)
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+
                     TextField("Your Name", text: $name)
                         .padding(12).background(SieloColors.oxfordBlue).clipShape(RoundedRectangle(cornerRadius: 12))
                 }
@@ -425,7 +443,11 @@ public struct AuthDialogView: View {
             return
         }
         GIDSignIn.sharedInstance.configuration = GIDConfiguration(clientID: clientID)
-        GIDSignIn.sharedInstance.signIn(withPresenting: rootVC) { result, error in
+        GIDSignIn.sharedInstance.signIn(
+            withPresenting: rootVC,
+            hint: nil,
+            additionalScopes: ["https://www.googleapis.com/auth/youtube.readonly"]
+        ) { result, error in
             if let error {
                 googleAlertMessage = error.localizedDescription
                 return
@@ -435,8 +457,15 @@ public struct AuthDialogView: View {
             let name = user.profile?.name ?? "Sielo Listener"
             let photo = user.profile?.imageURL(withDimension: 300)?.absoluteString
             let idToken = user.idToken?.tokenString
+            let accessToken = user.accessToken.tokenString
             Task {
-                try? await userManager.signInWithGoogle(name: name, email: email, photoUrl: photo, idToken: idToken)
+                try? await userManager.signInWithGoogle(
+                    name: name,
+                    email: email,
+                    photoUrl: photo,
+                    idToken: idToken,
+                    accessToken: accessToken
+                )
             }
         }
     }

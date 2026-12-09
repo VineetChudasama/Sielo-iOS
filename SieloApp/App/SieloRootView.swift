@@ -107,6 +107,46 @@ public struct SieloRootView: View {
                 }
                 .zIndex(20)
             }
+
+            if let training = userManager.trainingProgress, !showLaunchReveal {
+                VStack {
+                    HStack {
+                        Spacer()
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Text(training.isCompleted ? "Model Ready" : "Personalizing Sielo")
+                                    .font(SieloTypography.labelMedium)
+                                    .foregroundColor(SieloColors.sand)
+                                Spacer()
+                                Text("\(Int(training.progress * 100))%")
+                                    .font(SieloTypography.labelSmall)
+                                    .foregroundColor(SieloColors.cream)
+                            }
+                            Text(training.statusText)
+                                .font(SieloTypography.labelSmall)
+                                .foregroundColor(SieloColors.textSecondary)
+                                .lineLimit(1)
+                            ProgressView(value: min(max(training.progress, 0.0), 1.0))
+                                .tint(SieloColors.sand)
+                        }
+                        .frame(width: 230)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(SieloColors.oxfordBlue.opacity(0.96))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 16)
+                                .stroke(SieloColors.sand.opacity(0.45), lineWidth: 1)
+                        )
+                        .clipShape(RoundedRectangle(cornerRadius: 16))
+                        .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
+                    }
+                    .padding(.top, 8)
+                    .padding(.trailing, 12)
+                    Spacer()
+                }
+                .transition(.move(edge: .top).combined(with: .opacity))
+                .zIndex(30)
+            }
         }
         .sheet(isPresented: Binding(
             get: { userManager.isAuthDialogOpen && !showLaunchReveal },

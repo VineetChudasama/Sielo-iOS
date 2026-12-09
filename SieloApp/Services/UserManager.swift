@@ -6,6 +6,13 @@ import FirebaseFirestore
 import SieloCoreModels
 import SieloCoreDatabase
 import SieloCoreAudio
+import SieloCoreRecommendations
+
+public struct TrainingProgressState: Sendable {
+    public let progress: Double
+    public let statusText: String
+    public let isCompleted: Bool
+}
 
 /// Mirrors app/core/auth/UserManager.kt:
 /// Firebase Auth, Google/Email/Guest/Spotify profiles, Instagram-style @username validation,
@@ -15,6 +22,10 @@ public final class UserManager: ObservableObject {
     @Published public private(set) var currentUser: UserProfile?
     @Published public var isAuthDialogOpen: Bool = false
     @Published public var isOnboardingOpen: Bool = false
+    @Published public var trainingProgress: TrainingProgressState?
+
+    public var database: SieloDatabase?
+    public var eventDispatcher: ListeningEventDispatcher?
 
     private let prefs = UserDefaults(suiteName: "sielo_auth_prefs") ?? .standard
     private let keyCurrentUser = "current_user_profile"
@@ -64,9 +75,9 @@ public final class UserManager: ObservableObject {
 
     // MARK: - Auth Flows
 
-    public func signInWithGoogle(name: String, email: String, photoUrl: String?, idToken: String?) async throws {
+    public func signInWithGoogle(name: String, email: String, photoUrl: String?, idToken: String?, accessToken: String? = nil) async throws {
         if isFirebaseConfigured, let idToken {
-            let credential = GoogleAuthProvider.credential(withIDToken: idToken, accessToken: "")
+            let credential = GoogleAuthProvider.credential(withIDToken: idToken, accessToken: accessToken ?? "")
             _ = try await Auth.auth().signIn(with: credential)
         }
         let cleanEmail = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -82,12 +93,14 @@ public final class UserManager: ObservableObject {
             createdAt: Int64(Date().timeIntervalSince1970 * 1000)
         )
         await switchToAccount(profile)
+        Task { await runYouTubeHistoryTraining(accessToken: accessToken) }
     }
 
     public func signInWithEmail(name: String, email: String, isRegister: Bool) async {
         let cleanEmail = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if !isRegister, let existing = getUserByEmail(cleanEmail) {
             await switchToAccount(existing)
+            Task { await runYouTubeHistoryTraining(accessToken: nil) }
             return
         }
         if isFirebaseConfigured && Auth.auth().currentUser == nil {
@@ -103,6 +116,37 @@ public final class UserManager: ObservableObject {
             createdAt: Int64(Date().timeIntervalSince1970 * 1000)
         )
         await switchToAccount(profile)
+        Task { await runYouTubeHistoryTraining(accessToken: nil) }
+    }
+
+    public func runYouTubeHistoryTraining(accessToken: String?) async {
+        guard let db = database, let dispatcher = eventDispatcher else { return }
+        trainingProgress = TrainingProgressState(progress: 0.05, statusText: "Starting recommendation training...", isCompleted: false)
+        _ = await YouTubeHistoryLearner.shared.extractAndTrainFromOAuth(
+            accessToken: accessToken,
+            userId: currentUser?.id,
+            database: db,
+            dispatcher: dispatcher,
+            onArtistWeight: { [weak self] artist, amount in
+                Task { @MainActor in
+                    self?.boostArtistTasteWeight(artist, by: amount)
+                }
+            },
+            onProgress: { [weak self] prog, msg in
+                Task { @MainActor in
+                    self?.trainingProgress = TrainingProgressState(
+                        progress: min(max(prog, 0.0), 1.0),
+                        statusText: msg,
+                        isCompleted: prog >= 1.0
+                    )
+                }
+            }
+        )
+        if let user = currentUser {
+            await cloudSyncManager.backupAll(profile: user)
+        }
+        try? await Task.sleep(nanoseconds: 2_200_000_000)
+        trainingProgress = nil
     }
 
     public func signInAsGuest() async {

@@ -100,8 +100,10 @@ public actor YouTubeHistoryLearner {
         userId: String?,
         database: SieloDatabase,
         dispatcher: ListeningEventDispatcher,
-        onArtistWeight: @Sendable (String, Int) -> Void
+        onArtistWeight: @Sendable (String, Int) -> Void,
+        onProgress: (@Sendable (Double, String) -> Void)? = nil
     ) async throws -> YouTubeHistoryImportSummary {
+        onProgress?(0.15, "Parsing watch history...")
         let entries = try JSONDecoder().decode([TakeoutEntry].self, from: data)
         let isoFormatter = ISO8601DateFormatter()
         isoFormatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -198,7 +200,9 @@ public actor YouTubeHistoryLearner {
             }
         }
 
+        onProgress?(0.70, "Training sequential model...")
         await ListeningPatternStore.shared.persist()
+        onProgress?(0.90, "Syncing model events...")
         await dispatcher.flush()
 
         // Deduplicate against existing listening_history before inserting
@@ -213,6 +217,7 @@ public actor YouTubeHistoryLearner {
             onArtistWeight(artist, count * 3)
         }
 
+        onProgress?(1.0, "Training complete!")
         let topArtists = artistCounts.sorted { $0.value > $1.value }.prefix(10).map(\.key)
         return YouTubeHistoryImportSummary(
             totalEntries: entries.count,
@@ -221,6 +226,213 @@ public actor YouTubeHistoryLearner {
             transitionsLearned: transitions,
             topArtists: topArtists
         )
+    }
+
+    /// Extracts YouTube music history using a Google OAuth2 access token (`youtube.readonly` scope)
+    /// and trains both local ListeningPatternStore and backend recommendation model on login/sign-up.
+    public func extractAndTrainFromOAuth(
+        accessToken: String?,
+        userId: String?,
+        database: SieloDatabase,
+        dispatcher: ListeningEventDispatcher,
+        onArtistWeight: @Sendable (String, Int) -> Void,
+        onProgress: @Sendable (Double, String) -> Void
+    ) async -> YouTubeHistoryImportSummary {
+        onProgress(0.10, "Connecting to YouTube...")
+
+        var extractedTracks: [(track: SieloTrack, date: Date)] = []
+        var totalScanned = 0
+        var skipped = 0
+
+        if let token = accessToken, !token.isEmpty {
+            onProgress(0.25, "Extracting YouTube liked music...")
+            let liked = await fetchPlaylistItems(accessToken: token, playlistId: "LL", maxResults: 50)
+            totalScanned += liked.count
+            for item in liked {
+                if item.isMusic {
+                    extractedTracks.append((item.track, item.date))
+                } else {
+                    skipped += 1
+                }
+            }
+
+            onProgress(0.45, "Extracting YouTube playlists...")
+            let playlistIds = await fetchUserPlaylistIds(accessToken: token, maxResults: 10)
+            for pid in playlistIds.prefix(5) {
+                let pItems = await fetchPlaylistItems(accessToken: token, playlistId: pid, maxResults: 30)
+                totalScanned += pItems.count
+                for item in pItems {
+                    if item.isMusic {
+                        extractedTracks.append((item.track, item.date))
+                    } else {
+                        skipped += 1
+                    }
+                }
+            }
+        }
+
+        onProgress(0.65, "Analyzing listening patterns...")
+        let existingDb = (try? await database.listeningHistory.getAllHistoryList(limit: 1500)) ?? []
+        var combinedForTransitions: [(track: SieloTrack, date: Date)] = existingDb.reversed().map { ev in
+            (
+                SieloTrack(
+                    id: ev.songId,
+                    title: ev.songTitle,
+                    artist: ev.artistName,
+                    thumbnailUrl: ev.thumbnailUrl
+                ),
+                Date(timeIntervalSince1970: Double(ev.timestampMs) / 1000.0)
+            )
+        }
+
+        var seenIds = Set<String>()
+        let uniqueExtracted = extractedTracks.filter { seenIds.insert($0.track.id).inserted }
+            .sorted { $0.date < $1.date }
+        combinedForTransitions.append(contentsOf: uniqueExtracted)
+
+        onProgress(0.80, "Training recommendation model...")
+        var transitions = 0
+        if combinedForTransitions.count > 1 {
+            for idx in 1..<combinedForTransitions.count {
+                let prev = combinedForTransitions[idx - 1]
+                let curr = combinedForTransitions[idx]
+                if curr.date.timeIntervalSince(prev.date) <= 1800 {
+                    await ListeningPatternStore.shared.recordTransition(from: prev.track, to: curr.track)
+                    transitions += 1
+                }
+            }
+        }
+        await ListeningPatternStore.shared.persist()
+
+        let cal = Calendar.current
+        var dbEvents: [ListeningEventEntity] = []
+        var artistCounts: [String: Int] = [:]
+        let dispatchStartIdx = max(0, uniqueExtracted.count - 250)
+
+        for (idx, item) in uniqueExtracted.enumerated() {
+            let tsMs = Int64(item.date.timeIntervalSince1970 * 1000)
+            dbEvents.append(ListeningEventEntity(
+                songId: item.track.id,
+                songTitle: item.track.title,
+                artistName: item.track.artist,
+                thumbnailUrl: item.track.thumbnailUrl,
+                timestampMs: tsMs,
+                durationPlayedMs: 180_000,
+                songDurationMs: 180_000,
+                hourOfDay: cal.component(.hour, from: item.date),
+                dayOfWeek: cal.component(.weekday, from: item.date),
+                month: cal.component(.month, from: item.date),
+                year: cal.component(.year, from: item.date),
+                completed: true
+            ))
+            artistCounts[item.track.artist, default: 0] += 1
+
+            if idx >= dispatchStartIdx, let uid = userId {
+                await dispatcher.dispatch(ClientListeningEvent(
+                    userId: uid,
+                    trackId: item.track.id,
+                    eventType: "play_completed",
+                    timestampMs: tsMs,
+                    playbackPositionMs: 180_000,
+                    durationMs: 180_000,
+                    trackTitle: item.track.title,
+                    trackArtist: item.track.artist,
+                    source: "youtube_history"
+                ))
+            }
+        }
+
+        if !dbEvents.isEmpty {
+            let existingKeys = Set(existingDb.map { "\($0.songId)_\($0.timestampMs)" })
+            let freshEvents = dbEvents.filter { !existingKeys.contains("\($0.songId)_\($0.timestampMs)") }
+            if !freshEvents.isEmpty {
+                try? await database.listeningHistory.insertEvents(Array(freshEvents.suffix(1500)))
+            }
+        }
+
+        for (artist, count) in artistCounts {
+            onArtistWeight(artist, count * 3)
+        }
+
+        onProgress(0.95, "Finalizing recommendations...")
+        await dispatcher.flush()
+
+        onProgress(1.0, "Recommendations ready!")
+        let topArtists = artistCounts.sorted { $0.value > $1.value }.prefix(10).map(\.key)
+        return YouTubeHistoryImportSummary(
+            totalEntries: totalScanned,
+            musicTracksImported: uniqueExtracted.count,
+            nonMusicSkipped: skipped,
+            transitionsLearned: transitions,
+            topArtists: topArtists
+        )
+    }
+
+    private func fetchUserPlaylistIds(accessToken: String, maxResults: Int) async -> [String] {
+        guard let url = URL(string: "https://www.googleapis.com/youtube/v3/playlists?part=id&mine=true&maxResults=\(maxResults)") else {
+            return []
+        }
+        var req = URLRequest(url: url)
+        req.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              (resp as? HTTPURLResponse)?.statusCode == 200,
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let items = root["items"] as? [[String: Any]] else {
+            return []
+        }
+        return items.compactMap { $0["id"] as? String }
+    }
+
+    private func fetchPlaylistItems(accessToken: String, playlistId: String, maxResults: Int) async -> [(track: SieloTrack, date: Date, isMusic: Bool)] {
+        guard let encodedPid = playlistId.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+              let url = URL(string: "https://www.googleapis.com/youtube/v3/playlistItems?part=snippet,contentDetails&playlistId=\(encodedPid)&maxResults=\(maxResults)") else {
+            return []
+        }
+        var req = URLRequest(url: url)
+        req.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              (resp as? HTTPURLResponse)?.statusCode == 200,
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let items = root["items"] as? [[String: Any]] else {
+            return []
+        }
+
+        let isoFormatter = ISO8601DateFormatter()
+        isoFormatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let fallbackISO = ISO8601DateFormatter()
+
+        return items.compactMap { obj in
+            guard let snippet = obj["snippet"] as? [String: Any] else { return nil }
+            let resourceId = snippet["resourceId"] as? [String: Any]
+            let contentDetails = obj["contentDetails"] as? [String: Any]
+            guard let videoId = (resourceId?["videoId"] as? String) ?? (contentDetails?["videoId"] as? String),
+                  videoId.count == 11,
+                  let rawTitle = snippet["title"] as? String,
+                  rawTitle.caseInsensitiveCompare("Deleted video") != .orderedSame,
+                  rawTitle.caseInsensitiveCompare("Private video") != .orderedSame else {
+                return nil
+            }
+            let rawChannel = (snippet["videoOwnerChannelTitle"] as? String) ?? (snippet["channelTitle"] as? String) ?? ""
+            let cleanChannel = rawChannel.replacingOccurrences(of: " - Topic", with: "", options: .caseInsensitive)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let isTopic = rawChannel.lowercased().hasSuffix("- topic")
+            let isMusic = (isTopic || isLikelyMusicTrack(title: rawTitle, channel: cleanChannel)) &&
+                !TrackMatchValidator.isCleanOrCensored(rawTitle) &&
+                !TrackMatchValidator.isCoverOrKaraokeTrack(rawTitle, artist: cleanChannel)
+
+            let (songTitle, artistName) = splitTitleAndArtist(title: rawTitle, channel: cleanChannel)
+            let publishedStr = snippet["publishedAt"] as? String
+            let date = (publishedStr.flatMap { isoFormatter.date(from: $0) ?? fallbackISO.date(from: $0) }) ?? Date()
+            let thumbnails = snippet["thumbnails"] as? [String: Any]
+            let highThumb = (thumbnails?["high"] as? [String: Any])?["url"] as? String
+            let track = SieloTrack(
+                id: videoId,
+                title: songTitle,
+                artist: artistName,
+                thumbnailUrl: highThumb ?? "https://i.ytimg.com/vi/\(videoId)/hqdefault.jpg"
+            )
+            return (track, date, isMusic)
+        }
     }
 
     private func extractVideoId(from urlString: String) -> String? {
