@@ -335,14 +335,6 @@ public struct GenreOrCategoryDetailScreen: View {
         .sheet(item: $selectedActionTrack) { track in
             SongActionsSheet(track: track) { _ in }
         }
-        .sheet(isPresented: Binding(
-            get: { shareURLToPresent != nil },
-            set: { if !$0 { shareURLToPresent = nil } }
-        )) {
-            if let url = shareURLToPresent {
-                ActivityShareSheet(items: [url])
-            }
-        }
         .overlay {
             if isLoading { ProgressView().tint(SieloColors.sand) }
         }

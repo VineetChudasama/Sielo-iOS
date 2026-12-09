@@ -519,94 +519,28 @@ public struct SettingsScreen: View {
                     PlayerBehaviorSettingsView(settings: settings)
                 }
                 NavigationLink("Audio Output") {
-                    Form {
-                        Toggle("Pause on Disconnect", isOn: Binding(
-                            get: { settings.pauseOnDisconnect },
-                            set: { settings.pauseOnDisconnect = $0; container.playerManager.pauseOnDisconnect = $0 }
-                        ))
-                        Toggle("Bluetooth Auto-Resume", isOn: Binding(get: { settings.bluetoothAutoResume }, set: { settings.bluetoothAutoResume = $0 }))
-                        Toggle("Volume Normalization", isOn: Binding(get: { settings.volumeNormalization }, set: { settings.volumeNormalization = $0 }))
-                    }
-                    .scrollContentBackground(.hidden).background(SieloColors.obsidianBlack)
-                    .navigationTitle("Audio Output")
+                    AudioOutputSettingsView(settings: settings)
                 }
             }
 
             Section("Storage, Appearance & Echo") {
                 NavigationLink("Downloads & Storage (\(settings.cacheSizeFormatted))") {
-                    Form {
-                        Picker("Download Quality", selection: Binding(get: { settings.downloadQuality }, set: { settings.downloadQuality = $0 })) {
-                            Text("High (320kbps)").tag("High (320kbps)")
-                            Text("Medium (160kbps)").tag("Medium (160kbps)")
-                            Text("Low (96kbps)").tag("Low (96kbps)")
-                        }
-                        Toggle("Download on Wi-Fi Only", isOn: Binding(get: { settings.downloadWifiOnly }, set: { settings.downloadWifiOnly = $0 }))
-                        Toggle("Auto-Sync Imported Playlists", isOn: Binding(get: { settings.playlistAutoSyncEnabled }, set: { settings.playlistAutoSyncEnabled = $0 }))
-                        Toggle("Sync Playlists on Wi-Fi Only", isOn: Binding(get: { settings.playlistSyncWifiOnly }, set: { settings.playlistSyncWifiOnly = $0 }))
-                        Stepper("Sync Interval: \(settings.playlistAutoSyncIntervalHours)h", value: Binding(get: { settings.playlistAutoSyncIntervalHours }, set: { settings.playlistAutoSyncIntervalHours = $0 }), in: 1...48)
-                        Button("Clear Offline Cache", role: .destructive) { settings.clearCache() }
-                    }
-                    .scrollContentBackground(.hidden).background(SieloColors.obsidianBlack)
-                    .navigationTitle("Downloads & Storage")
+                    DownloadsStorageSettingsView(settings: settings)
                 }
                 NavigationLink("Appearance") {
-                    Form {
-                        Toggle("OLED Dark Theme", isOn: Binding(get: { settings.oledDarkTheme }, set: { settings.oledDarkTheme = $0 }))
-                        Toggle("Dynamic Artwork Tint", isOn: Binding(get: { settings.dynamicArtworkTint }, set: { settings.dynamicArtworkTint = $0 }))
-                        Toggle("High-FPS Visuals (120Hz)", isOn: Binding(get: { settings.highFpsVisuals }, set: { settings.highFpsVisuals = $0 }))
-                    }
-                    .scrollContentBackground(.hidden).background(SieloColors.obsidianBlack)
-                    .navigationTitle("Appearance")
+                    AppearanceSettingsView(settings: settings)
                 }
                 NavigationLink("Echo & Notifications") {
-                    Form {
-                        Toggle("Playback Notifications", isOn: Binding(get: { settings.notificationsPlayback }, set: { settings.notificationsPlayback = $0 }))
-                        Toggle("Echo Room Notifications", isOn: Binding(get: { settings.notificationsListenTogether }, set: { settings.notificationsListenTogether = $0 }))
-                        Toggle("Allow Room Invites", isOn: Binding(get: { settings.allowRoomInvites }, set: { settings.allowRoomInvites = $0 }))
-                        Toggle("Auto-Rejoin Last Echo Room", isOn: Binding(get: { settings.autoRejoinSession }, set: { settings.autoRejoinSession = $0 }))
-                    }
-                    .scrollContentBackground(.hidden).background(SieloColors.obsidianBlack)
-                    .navigationTitle("Echo & Notifications")
+                    EchoNotificationsSettingsView(settings: settings)
                 }
                 NavigationLink("Privacy & Recommendations") {
-                    Form {
-                        Toggle("Private Listening", isOn: Binding(
-                            get: { settings.privateListening },
-                            set: { val in
-                                settings.privateListening = val
-                                Task { await container.eventDispatcher.setPrivateListening(val) }
-                            }
-                        ))
-                        Picker("Recommendation Diversity", selection: Binding(get: { settings.recommendationDiversity }, set: { settings.recommendationDiversity = $0 })) {
-                            Text("Familiar").tag("Familiar")
-                            Text("Balanced").tag("Balanced")
-                            Text("Discovery").tag("Discovery")
-                        }
-                        Toggle("Prioritize Followed Artists", isOn: Binding(get: { settings.prioritizeFollowedArtists }, set: { settings.prioritizeFollowedArtists = $0 }))
-                        Button("Sync Profile & Library to Cloud") {
-                            Task { await container.cloudSyncManager.syncNow(userManager: container.userManager) }
-                        }
-                        .foregroundColor(SieloColors.sand)
-                        Button("Re-run Music Taste Onboarding") {
-                            container.userManager.isOnboardingOpen = true
-                        }
-                        .foregroundColor(SieloColors.sageGreen)
-                    }
-                    .scrollContentBackground(.hidden).background(SieloColors.obsidianBlack)
-                    .navigationTitle("Privacy & Recommendations")
+                    PrivacyRecommendationsSettingsView(settings: settings)
                 }
             }
 
             Section("Info") {
                 NavigationLink("About Sielo") {
-                    VStack(spacing: 12) {
-                        Text("Sielo Music").font(SieloFont.macondo(size: 36)).foregroundColor(SieloColors.cream)
-                        Text("iOS Edition • v12.0.0").font(SieloTypography.bodyMedium).foregroundColor(SieloColors.sand)
-                        Link("Official Website (sielo.site)", destination: URL(string: "https://sielo.site")!)
-                            .foregroundColor(SieloColors.sageGreen)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(SieloColors.obsidianBlack)
+                    AboutSieloSettingsView()
                 }
             }
         }
@@ -614,6 +548,122 @@ public struct SettingsScreen: View {
         .background(SieloColors.obsidianBlack.ignoresSafeArea())
         .navigationTitle("Settings")
         .onDisappear { router.isBottomBarHiddenForDetail = false }
+    }
+}
+
+private struct AudioOutputSettingsView: View {
+    @EnvironmentObject private var container: SieloContainer
+    @ObservedObject var settings: SettingsRepository
+
+    var body: some View {
+        Form {
+            Toggle("Pause on Disconnect", isOn: $settings.pauseOnDisconnect)
+                .onChange(of: settings.pauseOnDisconnect) { container.playerManager.pauseOnDisconnect = $0 }
+            Toggle("Bluetooth Auto-Resume", isOn: $settings.bluetoothAutoResume)
+            Toggle("Volume Normalization", isOn: $settings.volumeNormalization)
+        }
+        .scrollContentBackground(.hidden)
+        .background(SieloColors.obsidianBlack)
+        .navigationTitle("Audio Output")
+    }
+}
+
+private struct DownloadsStorageSettingsView: View {
+    @ObservedObject var settings: SettingsRepository
+
+    var body: some View {
+        Form {
+            Picker("Download Quality", selection: $settings.downloadQuality) {
+                Text("High (320kbps)").tag("High (320kbps)")
+                Text("Medium (160kbps)").tag("Medium (160kbps)")
+                Text("Low (96kbps)").tag("Low (96kbps)")
+            }
+            Toggle("Download on Wi-Fi Only", isOn: $settings.downloadWifiOnly)
+            Toggle("Auto-Sync Imported Playlists", isOn: $settings.playlistAutoSyncEnabled)
+            Toggle("Sync Playlists on Wi-Fi Only", isOn: $settings.playlistSyncWifiOnly)
+            Stepper("Sync Interval: \(settings.playlistAutoSyncIntervalHours)h", value: $settings.playlistAutoSyncIntervalHours, in: 1...48)
+            Button("Clear Offline Cache", role: .destructive) { settings.clearCache() }
+        }
+        .scrollContentBackground(.hidden)
+        .background(SieloColors.obsidianBlack)
+        .navigationTitle("Downloads & Storage")
+    }
+}
+
+private struct AppearanceSettingsView: View {
+    @ObservedObject var settings: SettingsRepository
+
+    var body: some View {
+        Form {
+            Toggle("OLED Dark Theme", isOn: $settings.oledDarkTheme)
+            Toggle("Dynamic Artwork Tint", isOn: $settings.dynamicArtworkTint)
+            Toggle("High-FPS Visuals (120Hz)", isOn: $settings.highFpsVisuals)
+        }
+        .scrollContentBackground(.hidden)
+        .background(SieloColors.obsidianBlack)
+        .navigationTitle("Appearance")
+    }
+}
+
+private struct EchoNotificationsSettingsView: View {
+    @ObservedObject var settings: SettingsRepository
+
+    var body: some View {
+        Form {
+            Toggle("Playback Notifications", isOn: $settings.notificationsPlayback)
+            Toggle("Echo Room Notifications", isOn: $settings.notificationsListenTogether)
+            Toggle("Allow Room Invites", isOn: $settings.allowRoomInvites)
+            Toggle("Auto-Rejoin Last Echo Room", isOn: $settings.autoRejoinSession)
+        }
+        .scrollContentBackground(.hidden)
+        .background(SieloColors.obsidianBlack)
+        .navigationTitle("Echo & Notifications")
+    }
+}
+
+private struct PrivacyRecommendationsSettingsView: View {
+    @EnvironmentObject private var container: SieloContainer
+    @ObservedObject var settings: SettingsRepository
+
+    var body: some View {
+        Form {
+            Toggle("Private Listening", isOn: $settings.privateListening)
+                .onChange(of: settings.privateListening) { val in
+                    Task { await container.eventDispatcher.setPrivateListening(val) }
+                }
+            Picker("Recommendation Diversity", selection: $settings.recommendationDiversity) {
+                Text("Familiar").tag("Familiar")
+                Text("Balanced").tag("Balanced")
+                Text("Discovery").tag("Discovery")
+            }
+            Toggle("Prioritize Followed Artists", isOn: $settings.prioritizeFollowedArtists)
+            Button("Sync Profile & Library to Cloud") {
+                Task { await container.cloudSyncManager.syncNow(userManager: container.userManager) }
+            }
+            .foregroundColor(SieloColors.sand)
+            Button("Re-run Music Taste Onboarding") {
+                container.userManager.isOnboardingOpen = true
+            }
+            .foregroundColor(SieloColors.sageGreen)
+        }
+        .scrollContentBackground(.hidden)
+        .background(SieloColors.obsidianBlack)
+        .navigationTitle("Privacy & Recommendations")
+    }
+}
+
+private struct AboutSieloSettingsView: View {
+    var body: some View {
+        VStack(spacing: 12) {
+            Text("Sielo Music").font(SieloFont.macondo(size: 36)).foregroundColor(SieloColors.cream)
+            Text("iOS Edition • v12.0.0").font(SieloTypography.bodyMedium).foregroundColor(SieloColors.sand)
+            if let siteUrl = URL(string: "https://sielo.site") {
+                Link("Official Website (sielo.site)", destination: siteUrl)
+                    .foregroundColor(SieloColors.sageGreen)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(SieloColors.obsidianBlack)
     }
 }
 

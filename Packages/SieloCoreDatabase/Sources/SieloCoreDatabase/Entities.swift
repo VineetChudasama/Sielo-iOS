@@ -192,6 +192,13 @@ public struct ArtistStat: Codable, FetchableRecord, Hashable, Sendable {
     public let playCount: Int
     public let totalDurationMs: Int64
     public let thumbnailUrl: String?
+
+    public init(artistName: String, playCount: Int, totalDurationMs: Int64, thumbnailUrl: String? = nil) {
+        self.artistName = artistName
+        self.playCount = playCount
+        self.totalDurationMs = totalDurationMs
+        self.thumbnailUrl = thumbnailUrl
+    }
 }
 
 public struct SongStat: Codable, FetchableRecord, Hashable, Sendable {
