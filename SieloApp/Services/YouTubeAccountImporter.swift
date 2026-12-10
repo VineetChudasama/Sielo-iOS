@@ -87,21 +87,19 @@ public final class YouTubeAccountImporter {
                       let snippet = item["snippet"] as? [String: Any],
                       let title = snippet["title"] as? String, !title.isEmpty else { continue }
 
-                let thumbs = snippet["thumbnails"] as? [String: Any]
-                let coverUrl = ((thumbs?["high"] as? [String: Any])?["url"] as? String)
-                    ?? ((thumbs?["medium"] as? [String: Any])?["url"] as? String)
-
                 let tracks = await fetchPlaylistTracks(playlistId: playlistId, token: accessToken)
                 guard !tracks.isEmpty else { continue }
 
-                _ = await playlistsRepo.importPlaylist(
-                    title: title,
-                    coverUrl: coverUrl ?? tracks.first?.thumbnailUrl,
-                    tracks: tracks,
-                    syncSource: "youtube",
-                    syncUrl: "https://music.youtube.com/playlist?list=\(playlistId)"
-                )
-                playlistsImported += 1
+                let syncUrl = "https://music.youtube.com/playlist?list=\(playlistId)"
+                if !playlistsRepo.playlists.contains(where: { $0.syncUrl == syncUrl || $0.title.caseInsensitiveCompare(title) == .orderedSame }) {
+                    _ = playlistsRepo.createPlaylist(
+                        title: title,
+                        tracks: tracks,
+                        syncUrl: syncUrl,
+                        syncSource: "youtube"
+                    )
+                    playlistsImported += 1
+                }
             }
         }
 
@@ -139,8 +137,11 @@ public final class YouTubeAccountImporter {
                 )
                 likedSongsImported += 1
             }
-            if !likedTracks.isEmpty {
-                await ListeningPatternStore.shared.recordSequence(likedTracks)
+            if likedTracks.count >= 2 {
+                for i in 0..<(likedTracks.count - 1) {
+                    await ListeningPatternStore.shared.recordTransition(from: likedTracks[i], to: likedTracks[i + 1])
+                }
+                await ListeningPatternStore.shared.persist()
             }
         }
 
